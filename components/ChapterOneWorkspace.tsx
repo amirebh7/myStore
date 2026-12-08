@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Image, { StaticImageData } from 'next/image';
 import { signInWithPopup, signOut, onAuthStateChanged, User } from 'firebase/auth';
 import {
@@ -23,10 +23,22 @@ import {
   CloudUpload,
   ShieldAlert,
   FileText,
+  Layers,
+  Scale,
+  PhoneCall,
+  Video,
+  ZoomIn,
+  PlusCircle,
+  Sparkles,
+  SlidersHorizontal,
+  Barcode,
+  ArrowLeftRight,
+  ClipboardCheck,
+  AlertTriangle,
+  Award,
 } from 'lucide-react';
 import { auth, googleAuthProvider } from '../src/lib/firebase.ts';
 import {
-  normalizePersianDigits,
   validateIranianBankCard,
   validateIranianMobile,
   validateIranianNationalCode,
@@ -37,6 +49,11 @@ import {
   OFFICIAL_RBAC_ROLES,
   PERMISSION_ACTIONS,
 } from '../lib/security/rbac-roles.ts';
+import {
+  extractDynamicAttributeFacets,
+  runSmartCatalogSearch,
+} from '../lib/search/persian-smart-search.ts';
+import { useBarcodeScanner } from '../hooks/use-barcode-scanner.ts';
 import {
   formatJalaliDate,
   formatJalaliDateTime,
@@ -100,6 +117,9 @@ export interface FoundationSnapshot {
     weightGrams: number;
     dimensionsCm: string;
     imageKey: string;
+    unboxingVideoUrl?: string | null;
+    catalogPdfUrl?: string | null;
+    searchKeywordsFa?: string | null;
     specsJson: Record<string, string>;
     syncTorob: boolean;
     syncDigikala: boolean;
@@ -210,6 +230,63 @@ export interface FoundationSnapshot {
     uploadedByUid: string;
     createdAt: string;
   }>;
+  priceInquiries?: Array<{
+    id: number;
+    productId: number;
+    vendorId?: number;
+    customerNameFa: string;
+    phone: string;
+    companyNameFa: string | null;
+    requestedQty: number;
+    projectNoteFa: string | null;
+    status: string;
+    quotedPriceToman: number | null;
+    createdAt: string;
+  }>;
+  serialNumbers?: Array<{
+    id: number;
+    serialCode: string;
+    variantId: number;
+    productId: number;
+    warehouseId: number;
+    vendorId: number;
+    status: string;
+    batchNumber: string;
+    boundOrderNumber: string | null;
+    warrantyCardCode: string | null;
+    warrantyExpiresAt: string | null;
+    scannedByUid: string;
+    inboundScannedAt: string;
+    boundAt: string | null;
+  }>;
+  warehouseTransfers?: Array<{
+    id: number;
+    transferNumber: string;
+    variantId: number;
+    sourceWarehouseId: number;
+    targetWarehouseId: number;
+    quantity: number;
+    serialCode: string | null;
+    reasonFa: string;
+    status: string;
+    initiatedByUid: string;
+    receivedByUid: string | null;
+    createdAt: string;
+    completedAt: string | null;
+  }>;
+  inventoryAdjustments?: Array<{
+    id: number;
+    adjustmentNumber: string;
+    variantId: number;
+    warehouseId: number;
+    adjustmentType: string;
+    quantityDelta: number;
+    previousOnHand: number;
+    newOnHand: number;
+    reasonFa: string;
+    actorUid: string;
+    createdAt: string;
+  }>;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -232,14 +309,14 @@ const ROADMAP_CHAPTERS = [
     phase: 1,
     title: 'کاتالوگ ماتریسی (رنگ/سایز/گارانتی)، مشخصات فنی، ویدیو/PDF و جستجوی هوشمند',
     desc: 'تنوع ترکیبی، جدول مشخصات فنی استاندارد ابزارآلات و کمپینگ، ابزار مقایسه، دکمه استعلام قیمت و تصحیح غلط املایی.',
-    done: false,
+    done: true,
   },
   {
     ch: 4,
     phase: 1,
     title: 'ماژول چندانباری، حواله انتقال بین‌انباری، انبارگردانی و ردیابی شماره سریال',
     desc: 'اسکن بارکد/سریال در ورود به انبار و بسته‌بندی، اتصال سریال به فاکتور و کارت گارانتی، و نقطه سفارش مجدد به تفکیک انبار.',
-    done: false,
+    done: true,
   },
   {
     ch: 5,
@@ -358,11 +435,127 @@ export default function ChapterOneWorkspace({
   const [idTokenInMemory, setIdTokenInMemory] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  // Storefront Controls
+  // Storefront & Chapter 3 Smart Search / Matrix Controls
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [priceMode, setPriceMode] = useState<'RETAIL' | 'B2B'>('RETAIL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeSpecFilter, setActiveSpecFilter] = useState<{
+    specKey: string;
+    value: string;
+  } | null>(null);
+  const [selectedVariantByProduct, setSelectedVariantByProduct] = useState<
+    Record<number, number>
+  >({});
   const [cartReservedCount, setCartReservedCount] = useState<number>(0);
+
+  // Chapter 3 Interactive Hub State
+  const [activeCh3Tab, setActiveCh3Tab] = useState<
+    'MATRIX_INSPECTOR' | 'COMPARISON_TABLE' | 'PRICE_INQUIRY'
+  >('MATRIX_INSPECTOR');
+  const [inspectedProductId, setInspectedProductId] = useState<number>(
+    initialSnapshot.products[0]?.id || 1
+  );
+  const [zoomActive, setZoomActive] = useState<boolean>(false);
+  const [compareProductIds, setCompareProductIds] = useState<number[]>(() =>
+    initialSnapshot.products.slice(0, 3).map((p) => p.id)
+  );
+
+  // Chapter 3: Add Matrix Variant Form State
+  const [newVariantProductId, setNewVariantProductId] = useState<number>(
+    initialSnapshot.products[0]?.id || 1
+  );
+  const [newVariantSku, setNewVariantSku] = useState<string>(
+    'TL-DRL-20V-PRO-3B'
+  );
+  const [newVariantColorFa, setNewVariantColorFa] = useState<string>(
+    'زرد صنعتی / مشکی'
+  );
+  const [newVariantSizeFa, setNewVariantSizeFa] = useState<string>(
+    'پک ۳ باتری ۵ آمپرساعت + کیف BMC ضدضربه'
+  );
+  const [newVariantWarrantyFa, setNewVariantWarrantyFa] = useState<string>(
+    '۳۶ ماه گارانتی طلایی تعویض موتور فولاد ابزار'
+  );
+  const [newVariantPriceToman, setNewVariantPriceToman] =
+    useState<number>(11200000);
+  const [newVariantB2bPriceToman, setNewVariantB2bPriceToman] =
+    useState<number>(9950000);
+  const [submittingCatalog, setSubmittingCatalog] = useState<boolean>(false);
+
+  // Chapter 3: Price Inquiry ("استعلام قیمت / تماس بگیرید") Form State
+  const [inquiryProductId, setInquiryProductId] = useState<number>(() => {
+    const inquireProd = initialSnapshot.products.find((p) => p.isInquireOnly);
+    return inquireProd?.id || initialSnapshot.products[0]?.id || 1;
+  });
+  const [inquiryCustomerName, setInquiryCustomerName] = useState<string>(
+    'مهندس فرهاد کاظمی'
+  );
+  const [inquiryPhone, setInquiryPhone] = useState<string>('۰۹۱۲۳۴۵۶۷۸۹');
+  const [inquiryCompany, setInquiryCompany] = useState<string>(
+    'شرکت عمران و ابنیه پارس'
+  );
+  const [inquiryQty, setInquiryQty] = useState<number>(2);
+  const [inquiryNote, setInquiryNote] = useState<string>(
+    'درخواست پیش‌فاکتور رسمی حقوقی به همراه گواهی اصالت و تحویل در سایت کارگاهی عسلویه'
+  );
+
+  // Chapter 4 Multi-Warehouse & Barcode Serial Operations State
+  const [activeCh4Tab, setActiveCh4Tab] = useState<
+    'BARCODE_SERIALS' | 'WAREHOUSE_TRANSFERS' | 'STOCKTAKING_REORDER'
+  >('BARCODE_SERIALS');
+  const [ch4OperatorUserId, setCh4OperatorUserId] = useState<number>(
+    initialSnapshot.users?.[0]?.id || 1
+  );
+  const [scannerMode, setScannerMode] = useState<'INBOUND' | 'PACKING'>(
+    'INBOUND'
+  );
+  const [inboundSerialInput, setInboundSerialInput] = useState<string>(
+    'SN-VM20V-1404-8809'
+  );
+  const [inboundVariantId, setInboundVariantId] = useState<number>(
+    initialSnapshot.variants[0]?.id || 1
+  );
+  const [inboundWarehouseId, setInboundWarehouseId] = useState<number>(
+    initialSnapshot.warehouses[0]?.id || 1
+  );
+  const [inboundBatchNo, setInboundBatchNo] = useState<string>(
+    'BATCH-1404-DRL02'
+  );
+  const [packingSerialInput, setPackingSerialInput] = useState<string>(
+    'SN-VM20V-1404-8802'
+  );
+  const [packingOrderNumber, setPackingOrderNumber] = useState<string>(
+    'ORD-1404-1001'
+  );
+  const [packingWarrantyMonths, setPackingWarrantyMonths] =
+    useState<number>(24);
+  const [transferVariantId, setTransferVariantId] = useState<number>(
+    initialSnapshot.variants[0]?.id || 1
+  );
+  const [transferSourceWhId, setTransferSourceWhId] = useState<number>(
+    initialSnapshot.warehouses[0]?.id || 1
+  );
+  const [transferTargetWhId, setTransferTargetWhId] = useState<number>(
+    initialSnapshot.warehouses[1]?.id || 2
+  );
+  const [transferQty, setTransferQty] = useState<number>(1);
+  const [transferSerialCode, setTransferSerialCode] = useState<string>(
+    'SN-VM20V-1404-8803'
+  );
+  const [transferReasonFa, setTransferReasonFa] = useState<string>(
+    'تجمیع سفارش چندانباری (Split Shipment) در انبار مبدا ارسال جهت تحویل یک بسته واحد به مشتری'
+  );
+  const [stocktakingStockId, setStocktakingStockId] = useState<number>(
+    initialSnapshot.stocks[0]?.id || 1
+  );
+  const [stocktakingType, setStocktakingType] = useState<
+    'SURPLUS' | 'DEFICIT' | 'REORDER_THRESHOLD_UPDATE'
+  >('SURPLUS');
+  const [stocktakingAmount, setStocktakingAmount] = useState<number>(2);
+  const [stocktakingReasonFa, setStocktakingReasonFa] = useState<string>(
+    'شمارش فیزیکی انبارگردانی دوره‌ای و تطبیق موجودی قفسه با بارکدخوان'
+  );
+  const [warehouseBusy, setWarehouseBusy] = useState<boolean>(false);
 
   // Chapter 2 Control Center Tabs
   const [activeCh2Tab, setActiveCh2Tab] = useState<
@@ -531,7 +724,7 @@ export default function ChapterOneWorkspace({
         } else {
           setActionMessage({
             type: 'success',
-            text: 'داده‌های پایه فصل ۱ و ۲ با موفقیت در دیتابیس PostgreSQL بازنشانی و همگام‌سازی شد.',
+            text: 'داده‌های پایه فصل ۱، ۲ و ۳ با موفقیت در دیتابیس PostgreSQL بازنشانی و همگام‌سازی شد.',
           });
         }
       } catch (err) {
@@ -548,6 +741,392 @@ export default function ChapterOneWorkspace({
     },
     [idTokenInMemory]
   );
+
+  // Chapter 3 Handler: Toggle product in Comparison List (2 to 4 items)
+  const handleToggleCompareProduct = (productId: number) => {
+    setCompareProductIds((prev) => {
+      if (prev.includes(productId)) {
+        return prev.filter((id) => id !== productId);
+      }
+      if (prev.length >= 4) {
+        setActionMessage({
+          type: 'error',
+          text: 'حداکثر ۴ محصول را می‌توانید به‌طور هم‌زمان در جدول مقایسه فنی قرار دهید.',
+        });
+        return prev;
+      }
+      return [...prev, productId];
+    });
+  };
+
+  // Chapter 3 Handler: Submit Price Inquiry ("استعلام قیمت / تماس بگیرید")
+  const handleSubmitPriceInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingCatalog(true);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/bff/catalog', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+          ...(idTokenInMemory
+            ? { Authorization: `Bearer ${idTokenInMemory}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          action: 'SUBMIT_PRICE_INQUIRY',
+          productId: inquiryProductId,
+          customerNameFa: inquiryCustomerName,
+          phone: inquiryPhone,
+          companyNameFa: inquiryCompany,
+          requestedQty: inquiryQty,
+          projectNoteFa: inquiryNote,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ثبت استعلام قیمت.');
+      }
+
+      setSnapshot(json.data);
+      setActionMessage({
+        type: 'success',
+        text: `درخواست استعلام قیمت و پیش‌فاکتور برای «${inquiryCustomerName}» با موفقیت در جدول price_inquiries ثبت شد.`,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در ثبت درخواست استعلام قیمت.',
+      });
+    } finally {
+      setSubmittingCatalog(false);
+    }
+  };
+
+  // Chapter 3 Handler: Add New Matrix Variant (Color + Size/Model + Warranty)
+  const handleAddMatrixVariant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmittingCatalog(true);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/bff/catalog', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+          ...(idTokenInMemory
+            ? { Authorization: `Bearer ${idTokenInMemory}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          action: 'ADD_MATRIX_VARIANT',
+          productId: newVariantProductId,
+          sku: newVariantSku,
+          colorFa: newVariantColorFa,
+          sizeOrModelFa: newVariantSizeFa,
+          warrantyFa: newVariantWarrantyFa,
+          priceToman: newVariantPriceToman,
+          b2bPriceToman: newVariantB2bPriceToman,
+          warehouseId: snapshot.warehouses[0]?.id || 1,
+          initialOnHand: 12,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در افزودن تنوع ماتریسی جدید.');
+      }
+
+      setSnapshot(json.data);
+      if (json.createdVariant?.id) {
+        setSelectedVariantByProduct((prev) => ({
+          ...prev,
+          [newVariantProductId]: json.createdVariant.id,
+        }));
+      }
+      setActionMessage({
+        type: 'success',
+        text: `تنوع ماتریسی جدید (${newVariantSku} — ${newVariantColorFa} / ${newVariantSizeFa}) به همراه موجودی اولیه در PostgreSQL ثبت شد.`,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در ثبت تنوع ماتریسی جدید.',
+      });
+    } finally {
+      setSubmittingCatalog(false);
+    }
+  };
+
+  // Chapter 4 Handler: Inbound Serial Scan (Stage 1: IN_STOCK)
+  const executeInboundSerialScan = useCallback(
+    async (serialCodeToScan: string) => {
+      setWarehouseBusy(true);
+      setActionMessage(null);
+      try {
+        const res = await fetch('/api/bff/warehouse', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'BFF-Client',
+            ...(idTokenInMemory
+              ? { Authorization: `Bearer ${idTokenInMemory}` }
+              : {}),
+          },
+          body: JSON.stringify({
+            action: 'SCAN_INBOUND_SERIAL',
+            serialCode: serialCodeToScan,
+            variantId: inboundVariantId,
+            warehouseId: inboundWarehouseId,
+            batchNumber: inboundBatchNo,
+            staffUserId: ch4OperatorUserId,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error(json.error || 'خطا در ثبت اسکن ورود شماره سریال.');
+        }
+
+        setSnapshot(json.data);
+        setPackingSerialInput(json.createdSerial.serialCode);
+        setActionMessage({
+          type: 'success',
+          text: `اسکن بارکد ورود موفق: سریال ${json.createdSerial.serialCode} در انبار #${inboundWarehouseId} ثبت شد و موجودی فیزیکی (on_hand) ۱ واحد افزایش یافت.`,
+        });
+      } catch (err) {
+        setActionMessage({
+          type: 'error',
+          text:
+            err instanceof Error
+              ? err.message
+              : 'خطا در اسکن ورود شماره سریال.',
+        });
+      } finally {
+        setWarehouseBusy(false);
+      }
+    },
+    [
+      idTokenInMemory,
+      inboundVariantId,
+      inboundWarehouseId,
+      inboundBatchNo,
+      ch4OperatorUserId,
+    ]
+  );
+
+  // Chapter 4 Handler: Packing & Warranty Binding Scan (Stage 2: SOLD_BOUND)
+  const executePackingWarrantyScan = useCallback(
+    async (serialCodeToBind: string) => {
+      setWarehouseBusy(true);
+      setActionMessage(null);
+      try {
+        const res = await fetch('/api/bff/warehouse', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'BFF-Client',
+            ...(idTokenInMemory
+              ? { Authorization: `Bearer ${idTokenInMemory}` }
+              : {}),
+          },
+          body: JSON.stringify({
+            action: 'BIND_SERIAL_TO_ORDER',
+            serialCode: serialCodeToBind,
+            orderNumber: packingOrderNumber,
+            warrantyMonths: packingWarrantyMonths,
+            staffUserId: ch4OperatorUserId,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error(
+            json.error || 'خطا در اتصال سریال به فاکتور و کارت گارانتی.'
+          );
+        }
+
+        setSnapshot(json.data);
+        setActionMessage({
+          type: 'success',
+          text: `اسکن بسته‌بندی موفق: سریال ${json.boundSerial.serialCode} به فاکتور ${json.boundSerial.boundOrderNumber} متصل شد و کارت گارانتی دیجیتال «${json.boundSerial.warrantyCardCode}» صادر گردید.`,
+        });
+      } catch (err) {
+        setActionMessage({
+          type: 'error',
+          text:
+            err instanceof Error
+              ? err.message
+              : 'خطا در اتصال سریال به فاکتور.',
+        });
+      } finally {
+        setWarehouseBusy(false);
+      }
+    },
+    [
+      idTokenInMemory,
+      packingOrderNumber,
+      packingWarrantyMonths,
+      ch4OperatorUserId,
+    ]
+  );
+
+  // Chapter 4 Hardware & Simulated Burst Barcode Scanner Hook
+  const { isListeningHardware, lastScanEvent, triggerSimulatedBurstScan } =
+    useBarcodeScanner({
+      enabled: true,
+      onScan: (evt) => {
+        if (scannerMode === 'INBOUND') {
+          setInboundSerialInput(evt.code);
+          void executeInboundSerialScan(evt.code);
+        } else {
+          setPackingSerialInput(evt.code);
+          void executePackingWarrantyScan(evt.code);
+        }
+      },
+    });
+
+  // Chapter 4 Handler: Initiate 2-Stage Inter-Warehouse Transfer (Stage 1: IN_TRANSIT)
+  const handleInitiateTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWarehouseBusy(true);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/bff/warehouse', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+          ...(idTokenInMemory
+            ? { Authorization: `Bearer ${idTokenInMemory}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          action: 'INITIATE_TRANSFER',
+          variantId: transferVariantId,
+          sourceWarehouseId: transferSourceWhId,
+          targetWarehouseId: transferTargetWhId,
+          quantity: transferQty,
+          serialCode: transferSerialCode.trim() || undefined,
+          reasonFa: transferReasonFa,
+          staffUserId: ch4OperatorUserId,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در صدور حواله انتقال بین‌انباری.');
+      }
+
+      setSnapshot(json.data);
+      setTransferSerialCode('');
+      setActionMessage({
+        type: 'success',
+        text: `حواله انتقال ۲ مرحله‌ای ${json.createdTransfer.transferNumber} صادر شد (وضعیت: IN_TRANSIT). اکنون مدیر انبار مقصد می‌تواند دریافت بسته را تایید کند.`,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در صدور حواله انتقال بین‌انباری.',
+      });
+    } finally {
+      setWarehouseBusy(false);
+    }
+  };
+
+  // Chapter 4 Handler: Confirm Receipt of Inter-Warehouse Transfer (Stage 2: COMPLETED)
+  const handleReceiveTransfer = async (transferId: number) => {
+    setWarehouseBusy(true);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/bff/warehouse', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+          ...(idTokenInMemory
+            ? { Authorization: `Bearer ${idTokenInMemory}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          action: 'RECEIVE_TRANSFER',
+          transferId,
+          staffUserId: ch4OperatorUserId,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در تایید دریافت حواله در انبار مقصد.');
+      }
+
+      setSnapshot(json.data);
+      setActionMessage({
+        type: 'success',
+        text: `دریافت حواله ${json.completedTransfer.transferNumber} در انبار مقصد تایید شد و موجودی جهت ارسال بسته واحد تجمیع گردید.`,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در تایید دریافت حواله انتقال.',
+      });
+    } finally {
+      setWarehouseBusy(false);
+    }
+  };
+
+  // Chapter 4 Handler: Record Stocktaking (SURPLUS / DEFICIT) or Reorder Point Update
+  const handleRecordStocktaking = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWarehouseBusy(true);
+    setActionMessage(null);
+    try {
+      const res = await fetch('/api/bff/warehouse', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+          ...(idTokenInMemory
+            ? { Authorization: `Bearer ${idTokenInMemory}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          action: 'RECORD_STOCKTAKING',
+          stockId: stocktakingStockId,
+          adjustmentType: stocktakingType,
+          quantityOrThreshold: stocktakingAmount,
+          reasonFa: stocktakingReasonFa,
+          staffUserId: ch4OperatorUserId,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ثبت سند انبارگردانی.');
+      }
+
+      setSnapshot(json.data);
+      setActionMessage({
+        type: 'success',
+        text: `سند انبارگردانی ${json.createdAdjustment.adjustmentNumber} با موفقیت در PostgreSQL ثبت شد و موجودی/نقطه سفارش به‌روز گردید.`,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'خطا در ثبت سند انبارگردانی.',
+      });
+    } finally {
+      setWarehouseBusy(false);
+    }
+  };
 
   // Chapter 2 Handler: Request OTP or Simulate Flood Attack
   const handleRequestOtp = async (simulateFloodAttack = false) => {
@@ -916,26 +1495,43 @@ export default function ChapterOneWorkspace({
   const totalReserved = snapshot.stocks.reduce((acc, s) => acc + s.reserved, 0);
   const totalSellable = totalOnHand - totalReserved;
 
-  const normalizedSearch = normalizePersianDigits(searchQuery).toLowerCase();
+  // فیلتر دسته‌بندی اول
+  const categoryFilteredProducts = useMemo(() => {
+    return snapshot.products.filter((prod) => {
+      const category = snapshot.categories.find(
+        (c) => c.id === prod.categoryId
+      );
+      if (
+        selectedCategory !== 'ALL' &&
+        category?.domainType !== selectedCategory
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [snapshot.products, snapshot.categories, selectedCategory]);
 
-  const filteredProducts = snapshot.products.filter((prod) => {
-    const category = snapshot.categories.find((c) => c.id === prod.categoryId);
-    if (
-      selectedCategory !== 'ALL' &&
-      category?.domainType !== selectedCategory
-    ) {
-      return false;
+  // استخراج فیلترهای پویا بر اساس ویژگی‌های تخصصی دسته انتخاب‌شده (Chapter 3 Dynamic Facets)
+  const dynamicFacets = useMemo(
+    () => extractDynamicAttributeFacets(categoryFilteredProducts),
+    [categoryFilteredProducts]
+  );
+
+  // اجرای موتور جستجوی هوشمند فارسی با تصحیح غلط املایی (Chapter 3 Smart Search)
+  const smartSearchOutput = useMemo(
+    () => runSmartCatalogSearch(categoryFilteredProducts, searchQuery),
+    [categoryFilteredProducts, searchQuery]
+  );
+
+  const filteredProducts = useMemo(() => {
+    let list = smartSearchOutput.items;
+    if (activeSpecFilter) {
+      list = list.filter(
+        (p) => p.specsJson?.[activeSpecFilter.specKey] === activeSpecFilter.value
+      );
     }
-    if (!normalizedSearch) return true;
-    const titleMatch = normalizePersianDigits(prod.titleFa)
-      .toLowerCase()
-      .includes(normalizedSearch);
-    const skuMatch = prod.skuBase.toLowerCase().includes(normalizedSearch);
-    const brandMatch = normalizePersianDigits(prod.brandFa)
-      .toLowerCase()
-      .includes(normalizedSearch);
-    return titleMatch || skuMatch || brandMatch;
-  });
+    return list;
+  }, [smartSearchOutput.items, activeSpecFilter]);
 
   const filteredChapters = ROADMAP_CHAPTERS.filter((item) =>
     roadmapPhase === 0 ? true : item.phase === roadmapPhase
@@ -944,6 +1540,39 @@ export default function ChapterOneWorkspace({
   const staffList = snapshot.users || [];
   const otpList = snapshot.otpRequests || [];
   const mediaList = snapshot.mediaAssets || [];
+  const inquiryList = snapshot.priceInquiries || [];
+  const serialList = snapshot.serialNumbers || [];
+  const transferList = snapshot.warehouseTransfers || [];
+  const adjustmentList = snapshot.inventoryAdjustments || [];
+  const lowStockAlerts = snapshot.stocks.filter(
+    (s) => s.onHand - s.reserved <= s.reorderPoint
+  );
+
+  // محصول انتخاب‌شده در بازرس فنی فصل ۳
+  const inspectedProduct =
+    snapshot.products.find((p) => p.id === inspectedProductId) ||
+    snapshot.products[0];
+  const inspectedProductVariants = snapshot.variants.filter(
+    (v) => v.productId === inspectedProduct?.id
+  );
+  const activeInspectedVariantId =
+    (inspectedProduct && selectedVariantByProduct[inspectedProduct.id]) ||
+    inspectedProductVariants[0]?.id;
+  const activeInspectedVariant =
+    inspectedProductVariants.find((v) => v.id === activeInspectedVariantId) ||
+    inspectedProductVariants[0];
+
+  // لیست محصولات انتخاب‌شده برای جدول مقایسه کنار هم (Side-by-Side Comparison)
+  const comparedProducts = snapshot.products.filter((p) =>
+    compareProductIds.includes(p.id)
+  );
+  const allComparisonSpecKeys = useMemo(() => {
+    const keySet = new Set<string>();
+    for (const prod of comparedProducts) {
+      Object.keys(prod.specsJson || {}).forEach((k) => keySet.add(k));
+    }
+    return Array.from(keySet);
+  }, [comparedProducts]);
 
   return (
     <div className="min-h-screen flex flex-col bg-white text-slate-900">
@@ -966,22 +1595,22 @@ export default function ChapterOneWorkspace({
             ویترین فروشگاه
           </a>
           <a
-            href="#chapter-2-hub"
+            href="#chapter-4-hub"
             className="text-blue-600 font-semibold hover:text-blue-700 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
+            فصل ۴: انبار و سریال بارکدخوان
+          </a>
+          <a
+            href="#chapter-3-hub"
+            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
+          >
+            فصل ۳: کاتالوگ ماتریسی
+          </a>
+          <a
+            href="#chapter-2-hub"
+            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
+          >
             فصل ۲: OTP و RBAC
-          </a>
-          <a
-            href="#zod-lab"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            آزمایشگاه Zod
-          </a>
-          <a
-            href="#schema-inspector"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            اسکیمای دیتابیس
           </a>
           <a
             href="#roadmap"
@@ -1041,20 +1670,20 @@ export default function ChapterOneWorkspace({
       )}
 
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 lg:px-12 py-10 space-y-20">
-        {/* SECTION 1: Storefront Foundation & Split Hero */}
+        {/* SECTION 1: Storefront Foundation, Split Hero & Chapter 3 Matrix Catalog */}
         <section id="storefront" className="space-y-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             {/* Hero Text Column */}
             <div className="lg:col-span-7 flex flex-col justify-between p-8 lg:p-10 bg-slate-900 text-white rounded-2xl">
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                  <span>فصل ۱ و ۲ تکمیل‌شده</span>
+                  <span>فصل ۱ تا ۴ تکمیل‌شده</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-mono">
                     تقویم شمسی: {formatJalaliDate(new Date())}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>OTP + BFF + RBAC + والیوم/S3 فعال</span>
+                  <span>چندانباری + بارکدخوان سریال + کارت گارانتی فعال</span>
                 </div>
 
                 <h1
@@ -1065,27 +1694,27 @@ export default function ChapterOneWorkspace({
                 </h1>
 
                 <p className="text-sm lg:text-base text-slate-300 leading-relaxed max-w-2xl">
-                  مجهز به احراز هویت پیامکی OTP با سد ضدتقلب (Rate Limit)، لایه
-                  امنیتی BFF با کوکی HttpOnly، سیستم دسترسی چندنقشی ۸ گانه با
-                  تفکیک انبارهای مجاز و موتور آپلود دوحالته روی والیوم
-                  رانفلر/لیارا و S3.
+                  مجهز به عملیات چندانباری یکپارچه، حواله انتقال بین‌انباری ۲
+                  مرحله‌ای با گارد RBAC، انبارگردانی دوره‌ای و ردیابی ۲ مرحله‌ای
+                  شماره سریال با بارکدخوان سخت‌افزاری و اتصال خودکار به کارت
+                  گارانتی فاکتور.
                 </p>
               </div>
 
               <div className="pt-8 mt-8 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <a
-                    href="#chapter-2-hub"
+                    href="#chapter-4-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>ورود به مرکز کنترل فصل ۲ (OTP / RBAC / آپلود)</span>
+                    <span>ورود به مرکز انبارداری فصل ۴ (بارکدخوان سریال / حواله / انبارگردانی)</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href="#zod-lab"
+                    href="#chapter-3-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-200 bg-slate-800 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>آزمایشگاه اعتبارسنج Zod</span>
+                    <span>استودیوی فصل ۳ (کاتالوگ ماتریسی)</span>
                   </a>
                 </div>
 
@@ -1111,14 +1740,14 @@ export default function ChapterOneWorkspace({
               />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent flex flex-col justify-end p-6 text-white">
                 <div className="text-xs text-slate-300">
-                  <span>تضمین اصالت و ردیابی شماره سریال کالا</span>
+                  <span>تنوع ترکیبی رنگ / سایز / گارانتی</span>
                   <span className="mx-1.5" aria-hidden="true">
                     ·
                   </span>
-                  <span>ارسال پست، تیپاکس و پیک شهری</span>
+                  <span>کالاهای صنعتی استعلامی (تماس بگیرید)</span>
                 </div>
                 <p className="text-sm font-semibold mt-1">
-                  پشتیبانی هم‌زمان از فروش تکی (B2C) و قیمت همکاری پلکانی (B2B)
+                  پشتیبانی هم‌زمان از فروش تکی (B2C)، قیمت همکاری (B2B) و پیش‌فاکتور پروژه‌ای
                 </p>
               </div>
             </div>
@@ -1128,25 +1757,14 @@ export default function ChapterOneWorkspace({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60">
               <div className="text-xs text-slate-500">
-                کارمندان و ماتریس دسترسی چندنقشی (RBAC)
+                تنوع‌های ماتریسی فعال (رنگ / مدل / گارانتی)
               </div>
               <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                ۸ نقش · {formatToman(staffList.length)} حساب فعال
+                {formatToman(snapshot.products.length)} کالا ·{' '}
+                {formatToman(snapshot.variants.length)} تنوع SKU
               </div>
               <div className="mt-1 text-xs text-slate-500">
-                با تفکیک انبارهای مجاز برای هر مدیر انبار
-              </div>
-            </div>
-
-            <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60">
-              <div className="text-xs text-slate-500">
-                موتور رسانه دوحالته (والیوم رانفلر/لیارا + S3)
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {formatToman(mediaList.length)} فایل ثبت‌شده
-              </div>
-              <div className="mt-1 text-xs text-slate-500">
-                پشتیبانی هم‌زمان از Persistent Volume و S3
+                همراه با ویدیوی آنباکسینگ و کاتالوگ PDF
               </div>
             </div>
 
@@ -1165,97 +1783,227 @@ export default function ChapterOneWorkspace({
 
             <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60">
               <div className="text-xs text-slate-500">
+                شماره سریال‌های ثبت‌شده و کارت گارانتی (فصل ۴)
+              </div>
+              <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
+                {formatToman(serialList.length)} سریال یونیک
+              </div>
+              <div className="mt-1 text-xs text-slate-500">
+                حواله بین‌انباری: {formatToman(transferList.length)} · هشدار نقطه سفارش:{' '}
+                {formatToman(lowStockAlerts.length)}
+              </div>
+            </div>
+
+            <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60">
+              <div className="text-xs text-slate-500">
                 پیشرفت نقشه راه ۱۸ فصلی
               </div>
               <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                فصل ۲ / ۱۸
+                فصل ۴ / ۱۸
               </div>
               <div className="mt-1 text-xs text-emerald-700 font-medium">
-                احراز هویت OTP، لایه BFF و RBAC مستقر شد
+                چندانباری، حواله ۲ مرحله‌ای و اسکن سریال مستقر شد
               </div>
             </div>
           </div>
 
-          {/* Storefront Filter & Pricing Mode Toolbar */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-4 border-t border-slate-200">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-                <button
-                  onClick={() => setSelectedCategory('ALL')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    selectedCategory === 'ALL'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  همه دسته‌ها ({formatToman(snapshot.products.length)})
-                </button>
-                <button
-                  onClick={() => setSelectedCategory('CONSTRUCTION_TOOLS')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    selectedCategory === 'CONSTRUCTION_TOOLS'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  ابزارآلات ساختمانی
-                </button>
-                <button
-                  onClick={() => setSelectedCategory('CAMPING_GEAR')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    selectedCategory === 'CAMPING_GEAR'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  تجهیزات کمپینگ
-                </button>
+          {/* Chapter 3 Smart Persian Search & Dynamic Facet Filter Bar */}
+          <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center p-1 bg-white border border-slate-200 rounded-lg">
+                  <button
+                    onClick={() => {
+                      setSelectedCategory('ALL');
+                      setActiveSpecFilter(null);
+                    }}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      selectedCategory === 'ALL'
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    همه دسته‌ها ({formatToman(snapshot.products.length)})
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSelectedCategory('CONSTRUCTION_TOOLS');
+                      setActiveSpecFilter(null);
+                    }}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      selectedCategory === 'CONSTRUCTION_TOOLS'
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    ابزارآلات ساختمانی
+                  </button>
+                  <button
+                    onClick={() => {
+                      setSelectedCategory('CAMPING_GEAR');
+                      setActiveSpecFilter(null);
+                    }}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      selectedCategory === 'CAMPING_GEAR'
+                        ? 'bg-slate-900 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    تجهیزات کمپینگ
+                  </button>
+                </div>
+
+                {/* Retail vs B2B Pricing Toggle */}
+                <div className="inline-flex items-center p-1 bg-white border border-slate-200 rounded-lg">
+                  <button
+                    onClick={() => setPriceMode('RETAIL')}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      priceMode === 'RETAIL'
+                        ? 'bg-slate-900 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    قیمت تک‌فروشی
+                  </button>
+                  <button
+                    onClick={() => setPriceMode('B2B')}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                      priceMode === 'B2B'
+                        ? 'bg-blue-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    قیمت همکاری (B2B)
+                  </button>
+                </div>
               </div>
 
-              {/* Retail vs B2B Pricing Toggle */}
-              <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-                <button
-                  onClick={() => setPriceMode('RETAIL')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    priceMode === 'RETAIL'
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  قیمت تک‌فروشی
-                </button>
-                <button
-                  onClick={() => setPriceMode('B2B')}
-                  className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                    priceMode === 'B2B'
-                      ? 'bg-blue-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  قیمت همکاری (B2B)
-                </button>
+              {/* Smart Persian Search Input with Typo Tolerance */}
+              <div className="relative w-full lg:w-96">
+                <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="جستجوی هوشمند (تست غلط املایی: دریل شارزی، چادر کوهنردی)..."
+                  className="w-full pr-10 pl-16 py-2.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-500 hover:text-slate-900"
+                  >
+                    پاک کردن
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Search Input with Persian/Arabic digit normalization */}
-            <div className="relative w-full md:w-80">
-              <Search className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="جستجوی نام کالا، برند یا کد SKU..."
-                className="w-full pr-10 pl-4 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
-              />
+            {/* One-Click Typo Tolerance Test Buttons & Did You Mean Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200/80 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-slate-500 inline-flex items-center gap-1">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                  <span>تست سریع تصحیح غلط املایی و حروف عربی/فارسی:</span>
+                </span>
+                {[
+                  { label: '«دریل شارزی» (غلط املایی)', q: 'دریل شارزی' },
+                  { label: '«چادر کوهنردی» (غلط املایی)', q: 'چادر کوهنردی' },
+                  { label: '«تراز لبزری» (غلط املایی)', q: 'تراز لبزری' },
+                  { label: '«كوهنوردي» (ی و ک عربی)', q: 'كوهنوردي' },
+                ].map((sample) => (
+                  <button
+                    key={sample.q}
+                    type="button"
+                    onClick={() => setSearchQuery(sample.q)}
+                    className={`px-2.5 py-1 rounded border text-[11px] font-medium transition-colors ${
+                      searchQuery === sample.q
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-blue-400'
+                    }`}
+                  >
+                    {sample.label}
+                  </button>
+                ))}
+              </div>
+
+              {smartSearchOutput.hasTypoCorrection && (
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-amber-50 border border-amber-300 text-amber-900 text-xs">
+                  <span>آیا منظور شما</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSearchQuery(smartSearchOutput.correctedQuery)
+                    }
+                    className="font-bold underline text-blue-700"
+                  >
+                    «{smartSearchOutput.correctedQuery}»
+                  </button>
+                  <span>بود؟ (نتایج تصحیح‌شده نمایش داده شد)</span>
+                </div>
+              )}
             </div>
+
+            {/* Dynamic Category Attribute Facets */}
+            {dynamicFacets.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/80 text-xs">
+                <span className="text-slate-500 inline-flex items-center gap-1">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500" />
+                  <span>فیلتر پویا بر اساس مشخصات فنی دسته:</span>
+                </span>
+                {dynamicFacets.slice(0, 4).map((facet) =>
+                  facet.values.map((val) => {
+                    const isSelected =
+                      activeSpecFilter?.specKey === facet.specKey &&
+                      activeSpecFilter?.value === val;
+                    return (
+                      <button
+                        key={`${facet.specKey}-${val}`}
+                        type="button"
+                        onClick={() =>
+                          setActiveSpecFilter(
+                            isSelected
+                              ? null
+                              : { specKey: facet.specKey, value: val }
+                          )
+                        }
+                        className={`px-2.5 py-1 rounded border text-[11px] transition-colors ${
+                          isSelected
+                            ? 'bg-slate-900 text-white border-slate-900 font-semibold'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        {facet.specKey}: {val}
+                      </button>
+                    );
+                  })
+                )}
+                {activeSpecFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveSpecFilter(null)}
+                    className="text-[11px] text-red-600 underline mr-1"
+                  >
+                    حذف فیلتر فنی
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          {/* Product Cards Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {/* Product Cards Grid with Matrix Variant Selector, Comparison Toggle & Price Inquiry Button */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredProducts.map((product) => {
-              const variant = snapshot.variants.find(
+              const productVariants = snapshot.variants.filter(
                 (v) => v.productId === product.id
               );
+              const selectedVarId =
+                selectedVariantByProduct[product.id] || productVariants[0]?.id;
+              const variant =
+                productVariants.find((v) => v.id === selectedVarId) ||
+                productVariants[0];
+
               const stock = snapshot.stocks.find(
                 (s) => s.variantId === variant?.id
               );
@@ -1270,6 +2018,7 @@ export default function ChapterOneWorkspace({
                 priceMode === 'B2B'
                   ? variant?.b2bPriceToman
                   : variant?.priceToman;
+              const isCompared = compareProductIds.includes(product.id);
 
               return (
                 <article
@@ -1285,103 +2034,192 @@ export default function ChapterOneWorkspace({
                         referrerPolicy="no-referrer"
                         className="object-cover group-hover:scale-[1.02] transition-transform duration-200"
                       />
+                      <div className="absolute top-3 right-3 left-3 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCompareProduct(product.id)}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold backdrop-blur transition-colors ${
+                            isCompared
+                              ? 'bg-blue-600 text-white'
+                              : 'bg-white/90 text-slate-800 hover:bg-white'
+                          }`}
+                        >
+                          {isCompared ? '✓ در لیست مقایسه فنی' : '+ مقایسه فنی'}
+                        </button>
+
+                        {product.isInquireOnly && (
+                          <span className="px-2.5 py-1 rounded-md text-[11px] font-bold bg-amber-500 text-slate-950">
+                            فروش استعلامی / پروژه‌ای
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     <div className="p-5 space-y-3">
-                      <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                        <span>{product.brandFa}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">
-                          {product.skuBase}
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-slate-500">
+                        <div>
+                          <span>{product.brandFa}</span>
+                          <span className="mx-1.5" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {variant?.sku || product.skuBase}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {productVariants.length} تنوع ماتریسی
                         </span>
                       </div>
 
-                      <h3 className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2 min-h-[2.5rem]">
+                      <h3 className="text-sm font-bold text-slate-900 leading-snug min-h-[2.5rem]">
                         {product.titleFa}
                       </h3>
 
-                      {variant && (
-                        <div className="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100">
-                          <div>
-                            <span>تنوع: </span>
-                            <span className="font-medium text-slate-800">
-                              {variant.colorFa} — {variant.sizeOrModelFa}
-                            </span>
-                          </div>
-                          <div>
-                            <span>گارانتی: </span>
-                            <span>{variant.warrantyFa}</span>
-                          </div>
+                      {/* Matrix Variant Selector directly on Card */}
+                      {productVariants.length > 0 && (
+                        <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                          <label className="block text-[11px] font-semibold text-slate-700">
+                            انتخاب تنوع ماتریسی (رنگ + سایز/مدل + گارانتی):
+                          </label>
+                          <select
+                            value={variant?.id || ''}
+                            onChange={(e) =>
+                              setSelectedVariantByProduct((prev) => ({
+                                ...prev,
+                                [product.id]: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-blue-600 text-slate-800"
+                          >
+                            {productVariants.map((v) => (
+                              <option key={v.id} value={v.id}>
+                                {v.colorFa} — {v.sizeOrModelFa} ({v.warrantyFa})
+                              </option>
+                            ))}
+                          </select>
                         </div>
                       )}
 
-                      <div className="text-xs text-slate-500 pt-1">
-                        <span>
-                          ارز مبنا: {product.baseCurrencyPrice}{' '}
-                          {product.currencyCode}
-                        </span>
-                        <span className="mx-1.5" aria-hidden="true">
-                          ·
-                        </span>
-                        <span>کف سود: {product.floorMarginPercent}٪</span>
-                        <span className="mx-1.5" aria-hidden="true">
-                          ·
-                        </span>
-                        <span>
-                          {product.isReturnable
-                            ? 'قابل مرجوعی (۷ روز)'
-                            : 'غیرقابل مرجوعی (پلمپ گازی)'}
+                      {/* Key Technical Specs Preview */}
+                      <div className="text-xs text-slate-600 space-y-1 pt-1">
+                        {Object.entries(product.specsJson || {})
+                          .slice(0, 2)
+                          .map(([k, val]) => (
+                            <div
+                              key={k}
+                              className="flex items-center justify-between text-[11px]"
+                            >
+                              <span className="text-slate-500">{k}:</span>
+                              <span className="font-medium text-slate-800 truncate max-w-[180px]">
+                                {val}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+
+                      {/* Quick Action Links: Inspect Zoom/Specs + Video/PDF */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                        <a
+                          href="#chapter-3-hub"
+                          onClick={() => {
+                            setInspectedProductId(product.id);
+                            setActiveCh3Tab('MATRIX_INSPECTOR');
+                          }}
+                          className="inline-flex items-center gap-1 font-semibold text-blue-600 hover:underline"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>جدول مشخصات، زوم و ویدیو/PDF</span>
+                        </a>
+                        <span className="text-slate-500">
+                          وزن: {formatToman(product.weightGrams)} گرم
                         </span>
                       </div>
                     </div>
                   </div>
 
                   <div className="p-5 pt-3 border-t border-slate-100 bg-slate-50/50 space-y-3">
-                    <div className="flex items-baseline justify-between">
-                      <span className="text-xs text-slate-500">
-                        {priceMode === 'B2B' ? 'قیمت همکار:' : 'قیمت مصرف‌کننده:'}
-                      </span>
-                      <div className="text-base font-bold text-slate-900 font-mono tabular-nums">
-                        {formatToman(activePrice)}{' '}
-                        <span className="text-xs font-normal text-slate-600">
-                          تومان
-                        </span>
-                      </div>
-                    </div>
+                    {product.isInquireOnly ? (
+                      <>
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-xs text-slate-500">
+                            وضعیت قیمت‌گذاری:
+                          </span>
+                          <div className="text-sm font-bold text-amber-800">
+                            استعلام قیمت روز (ارزی / پروژه‌ای)
+                          </div>
+                        </div>
 
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="text-slate-500 truncate max-w-[150px]">
-                        {warehouse?.cityFa || 'تهران'} ({warehouse?.code})
-                      </span>
-                      {isOutOfStock ? (
-                        <span className="font-semibold text-red-600">
-                          ناموجود
-                        </span>
-                      ) : (
-                        <span className="font-medium text-emerald-700 tabular-nums">
-                          موجود قابل فروش: {formatToman(sellable)} عدد
-                        </span>
-                      )}
-                    </div>
+                        <div className="flex items-center justify-between text-xs text-slate-500">
+                          <span>
+                            ارز مبنا: {product.baseCurrencyPrice}{' '}
+                            {product.currencyCode}
+                          </span>
+                          <span>تحویل با شماره سریال و برگ گمرکی</span>
+                        </div>
 
-                    <button
-                      onClick={() =>
-                        stock && triggerDbAction('RESERVE_ONE', stock.id)
-                      }
-                      disabled={isOutOfStock || loadingDb || !stock}
-                      className={`w-full py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
-                        isOutOfStock
-                          ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                          : 'bg-slate-900 text-white hover:bg-blue-600'
-                      }`}
-                    >
-                      <ShoppingBag className="w-3.5 h-3.5" />
-                      <span>
-                        {isOutOfStock
-                          ? 'اتمام موجودی قابل فروش'
-                          : 'رزرو بی‌سروصدا در سبد (۳۰ دقیقه)'}
-                      </span>
-                    </button>
+                        <a
+                          href="#chapter-3-hub"
+                          onClick={() => {
+                            setInquiryProductId(product.id);
+                            setActiveCh3Tab('PRICE_INQUIRY');
+                          }}
+                          className="w-full py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 bg-amber-500 text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5" />
+                          <span>ثبت استعلام قیمت و پیش‌فاکتور (تماس بگیرید)</span>
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        <div className="flex items-baseline justify-between">
+                          <span className="text-xs text-slate-500">
+                            {priceMode === 'B2B'
+                              ? 'قیمت همکار:'
+                              : 'قیمت مصرف‌کننده:'}
+                          </span>
+                          <div className="text-base font-bold text-slate-900 font-mono tabular-nums">
+                            {formatToman(activePrice)}{' '}
+                            <span className="text-xs font-normal text-slate-600">
+                              تومان
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-500 truncate max-w-[150px]">
+                            {warehouse?.cityFa || 'تهران'} ({warehouse?.code})
+                          </span>
+                          {isOutOfStock ? (
+                            <span className="font-semibold text-red-600">
+                              ناموجود
+                            </span>
+                          ) : (
+                            <span className="font-medium text-emerald-700 tabular-nums">
+                              موجود قابل فروش: {formatToman(sellable)} عدد
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          onClick={() =>
+                            stock && triggerDbAction('RESERVE_ONE', stock.id)
+                          }
+                          disabled={isOutOfStock || loadingDb || !stock}
+                          className={`w-full py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 ${
+                            isOutOfStock
+                              ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                              : 'bg-slate-900 text-white hover:bg-blue-600'
+                          }`}
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5" />
+                          <span>
+                            {isOutOfStock
+                              ? 'اتمام موجودی قابل فروش'
+                              : 'رزرو بی‌سروصدا در سبد (۳۰ دقیقه)'}
+                          </span>
+                        </button>
+                      </>
+                    )}
                   </div>
                 </article>
               );
@@ -1389,7 +2227,1643 @@ export default function ChapterOneWorkspace({
           </div>
         </section>
 
-        {/* SECTION 2 (NEW): CHAPTER 2 INTERACTIVE HUB — OTP/BFF, 8-ROLE RBAC & DUAL-MODE STORAGE */}
+        {/* SECTION 2 (NEW): CHAPTER 4 MULTI-WAREHOUSE, BARCODE SERIAL & WARRANTY CARD OPERATIONS CENTER */}
+        <section
+          id="chapter-4-hub"
+          className="pt-12 border-t border-slate-200 space-y-8"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <div className="text-xs text-slate-500">
+                <span>ماژول‌های اجرایی فصل ۴</span>
+                <span className="mx-1.5" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-mono">
+                  /api/bff/warehouse · hooks/use-barcode-scanner.ts
+                </span>
+              </div>
+              <h2 className="text-2xl font-bold text-slate-900">
+                ۰۱. مرکز عملیات انبارداری فصل ۴: بارکدخوان سریال، کارت گارانتی، حواله ۲ مرحله‌ای و انبارگردانی
+              </h2>
+              <p className="text-sm text-slate-600 max-w-3xl">
+                در این بخش می‌توانید اسکن ۲ مرحله‌ای شماره سریال (ورود به انبار و
+                اتصال خودکار به کارت گارانتی فاکتور)، حواله انتقال بین‌انباری ۲
+                مرحله‌ای با کنترل دسترسی RBAC انبار مجاز و ثبت کسری/اضافی
+                انبارگردانی همراه با رادار هشدار نقطه سفارش مجدد را به‌صورت زنده
+                آزمایش کنید.
+              </p>
+            </div>
+
+            {/* Segmented Tab Controls for Chapter 4 Modules */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              <button
+                onClick={() => setActiveCh4Tab('BARCODE_SERIALS')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  activeCh4Tab === 'BARCODE_SERIALS'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Barcode className="w-3.5 h-3.5" />
+                <span>
+                  ۱. بارکدخوان سریال و کارت گارانتی ({formatToman(serialList.length)})
+                </span>
+              </button>
+              <button
+                onClick={() => setActiveCh4Tab('WAREHOUSE_TRANSFERS')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  activeCh4Tab === 'WAREHOUSE_TRANSFERS'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                <span>
+                  ۲. حواله انتقال بین‌انباری ۲ مرحله‌ای ({formatToman(transferList.length)})
+                </span>
+              </button>
+              <button
+                onClick={() => setActiveCh4Tab('STOCKTAKING_REORDER')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  activeCh4Tab === 'STOCKTAKING_REORDER'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>
+                  ۳. انبارگردانی و هشدار نقطه سفارش ({formatToman(lowStockAlerts.length)}{' '}
+                  هشدار)
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Active RBAC Operator Selector & Hardware Barcode Scanner Status Bar */}
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-bold text-slate-900">
+                اپراتور اقدام‌کننده در انبار (اعمال گارد RBAC انبارهای مجاز):
+              </span>
+              <select
+                value={ch4OperatorUserId}
+                onChange={(e) => setCh4OperatorUserId(Number(e.target.value))}
+                className="px-3 py-1.5 bg-white border border-slate-300 rounded-lg font-medium text-slate-900 focus:outline-none focus:border-blue-600"
+              >
+                {staffList.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.fullNameFa || u.email} — [انبارهای مجاز:{' '}
+                    {(u.allowedWarehouseIds || []).length > 0
+                      ? u.allowedWarehouseIds.map((id) => `#${id}`).join('، ')
+                      : 'هیچ‌کدام'}
+                    ]
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5 text-emerald-800 font-semibold">
+                <Barcode className="w-4 h-4 text-emerald-600" />
+                <span>
+                  {isListeningHardware
+                    ? 'شنود بارکدخوان سخت‌افزاری USB/Bluetooth فعال (<38ms)'
+                    : 'بارکدخوان غیرفعال'}
+                </span>
+              </span>
+              {lastScanEvent && (
+                <span
+                  className="px-2.5 py-1 rounded bg-white border border-slate-200 font-mono text-[11px] text-slate-800"
+                  dir="ltr"
+                >
+                  Last Scan: {lastScanEvent.code} ({lastScanEvent.source} ·{' '}
+                  {lastScanEvent.interKeyAvgMs}ms)
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* CHAPTER 4 TAB 1: Two-Stage Barcode Serial Tracking & Automatic Warranty Card Binding */}
+          {activeCh4Tab === 'BARCODE_SERIALS' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Left/Right Column: Stage 1 (Inbound Scan) & Stage 2 (Packing & Warranty Binding) */}
+              <div className="lg:col-span-5 space-y-6">
+                {/* Stage 1 Card: Inbound Serial Scan */}
+                <div className="p-6 rounded-xl border border-slate-200 bg-white space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">
+                        مرحله ۱: اسکن بارکد سریال هنگام ورود کالا به انبار (IN_STOCK)
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        ثبت سریال یکتا در انبار هدف و افزایش خودکار موجودی فیزیکی
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScannerMode('INBOUND');
+                        const randomSerial = `SN-VM20V-1404-${Math.floor(
+                          1000 + Math.random() * 8900
+                        )}`;
+                        setInboundSerialInput(randomSerial);
+                        triggerSimulatedBurstScan(randomSerial);
+                      }}
+                      disabled={warehouseBusy}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Barcode className="w-3.5 h-3.5" />
+                      <span>شبیه‌ساز اسکن لیزری ورود</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          تنوع کالا (SKU)
+                        </label>
+                        <select
+                          value={inboundVariantId}
+                          onChange={(e) =>
+                            setInboundVariantId(Number(e.target.value))
+                          }
+                          className="w-full px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                        >
+                          {snapshot.variants.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.sku} ({v.colorFa})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          انبار مقصد ورود کالا
+                        </label>
+                        <select
+                          value={inboundWarehouseId}
+                          onChange={(e) =>
+                            setInboundWarehouseId(Number(e.target.value))
+                          }
+                          className="w-full px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                        >
+                          {snapshot.warehouses.map((w) => (
+                            <option key={w.id} value={w.id}>
+                              انبار #{w.id}: {w.code}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          کد سریال بارکد (Serial / IMEI)
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={inboundSerialInput}
+                          onFocus={() => setScannerMode('INBOUND')}
+                          onChange={(e) =>
+                            setInboundSerialInput(e.target.value)
+                          }
+                          className="w-full px-3 py-2 font-mono border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          شماره بچ / پارت ورود
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={inboundBatchNo}
+                          onChange={(e) => setInboundBatchNo(e.target.value)}
+                          className="w-full px-3 py-2 font-mono border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={warehouseBusy}
+                      onClick={() =>
+                        executeInboundSerialScan(inboundSerialInput)
+                      }
+                      className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-blue-600 transition-colors"
+                    >
+                      ثبت اسکن ورود سریال به انبار و افزایش موجودی فیزیکی
+                    </button>
+                  </div>
+                </div>
+
+                {/* Stage 2 Card: Packing Scan & Automatic Warranty Card Binding */}
+                <div className="p-6 rounded-xl border border-slate-200 bg-slate-50 space-y-4">
+                  <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                        <Award className="w-4 h-4 text-blue-600 shrink-0" />
+                        <span>
+                          مرحله ۲: اسکن بسته‌بندی سفارش و صدور کارت گارانتی (SOLD_BOUND)
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        اتصال سریال موجود در انبار به فاکتور مشتری و صدور کد کارت گارانتی
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setScannerMode('PACKING');
+                        const availableInStockSerial =
+                          serialList.find((s) => s.status === 'IN_STOCK')
+                            ?.serialCode || packingSerialInput;
+                        setPackingSerialInput(availableInStockSerial);
+                        triggerSimulatedBurstScan(availableInStockSerial);
+                      }}
+                      disabled={warehouseBusy}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-500 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Barcode className="w-3.5 h-3.5" />
+                      <span>شبیه‌ساز اسکن میز بسته‌بندی</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        شماره سریال آماده بسته‌بندی (با وضعیت IN_STOCK)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={packingSerialInput}
+                        onFocus={() => setScannerMode('PACKING')}
+                        onChange={(e) => setPackingSerialInput(e.target.value)}
+                        className="w-full px-3 py-2 font-mono bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          شماره سفارش / فاکتور مشتری
+                        </label>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={packingOrderNumber}
+                          onChange={(e) =>
+                            setPackingOrderNumber(e.target.value)
+                          }
+                          className="w-full px-3 py-2 font-mono bg-white border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          مدت اعتبار کارت گارانتی (ماه)
+                        </label>
+                        <input
+                          type="number"
+                          dir="ltr"
+                          value={packingWarrantyMonths}
+                          onChange={(e) =>
+                            setPackingWarrantyMonths(Number(e.target.value))
+                          }
+                          className="w-full px-3 py-2 font-mono tabular-nums bg-white border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={warehouseBusy}
+                      onClick={() =>
+                        executePackingWarrantyScan(packingSerialInput)
+                      }
+                      className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors"
+                    >
+                      اتصال سریال به فاکتور و صدور خودکار کارت گارانتی دیجیتال
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right/Left Column: Live Serial Numbers & Warranty Card Registry Table */}
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 overflow-hidden bg-white">
+                <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      دفتر ثبت شماره سریال‌ها و کارت‌های گارانتی صادرشده (
+                      <span className="font-mono">serial_numbers</span>)
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      کلیک روی هر سریال آزاد (`IN_STOCK`) آن را در فرم میز
+                      بسته‌بندی قرار می‌دهد.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="py-3 px-4">شماره سریال و بچ ورود</th>
+                        <th className="py-3 px-4">کالا / انبار فعلی</th>
+                        <th className="py-3 px-4">وضعیت چرخه سریال</th>
+                        <th className="py-3 px-4">
+                          فاکتور و کارت گارانتی متصل‌شده
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {serialList.map((sr) => {
+                        const variant = snapshot.variants.find(
+                          (v) => v.id === sr.variantId
+                        );
+                        const wh = snapshot.warehouses.find(
+                          (w) => w.id === sr.warehouseId
+                        );
+                        return (
+                          <tr
+                            key={sr.id}
+                            onClick={() => {
+                              if (sr.status === 'IN_STOCK') {
+                                setPackingSerialInput(sr.serialCode);
+                                setTransferSerialCode(sr.serialCode);
+                              }
+                            }}
+                            className="hover:bg-slate-50/80 cursor-pointer"
+                          >
+                            <td className="py-3.5 px-4">
+                              <div
+                                className="font-mono font-bold text-slate-900"
+                                dir="ltr"
+                              >
+                                {sr.serialCode}
+                              </div>
+                              <div
+                                className="font-mono text-[11px] text-slate-500 mt-0.5"
+                                dir="ltr"
+                              >
+                                {sr.batchNumber}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-mono font-semibold text-slate-800">
+                                {variant?.sku}
+                              </div>
+                              <div className="text-slate-500 mt-0.5">
+                                انبار #{sr.warehouseId} ({wh?.code})
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <span
+                                className={`font-semibold ${
+                                  sr.status === 'SOLD_BOUND'
+                                    ? 'text-blue-700'
+                                    : sr.status === 'IN_TRANSIT'
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                                }`}
+                              >
+                                {sr.status === 'SOLD_BOUND'
+                                  ? 'فروخته‌شده و دارای گارانتی'
+                                  : sr.status === 'IN_TRANSIT'
+                                  ? 'در ترانزیت بین‌انباری'
+                                  : 'موجود در انبار (آماده بسته‌بندی)'}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono tabular-nums">
+                              {sr.boundOrderNumber ? (
+                                <div>
+                                  <div className="font-bold text-slate-900">
+                                    فاکتور: {sr.boundOrderNumber}
+                                  </div>
+                                  <div className="text-emerald-700 font-semibold">
+                                    گارانتی: {sr.warrantyCardCode}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    انقضا:{' '}
+                                    {formatJalaliDate(sr.warrantyExpiresAt)}
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className="text-slate-400">
+                                  هنوز به فاکتوری متصل نشده
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CHAPTER 4 TAB 2: Two-Stage Inter-Warehouse Transfer & Split-Shipment Consolidation */}
+          {activeCh4Tab === 'WAREHOUSE_TRANSFERS' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <form
+                onSubmit={handleInitiateTransfer}
+                className="lg:col-span-5 p-6 lg:p-8 rounded-xl border border-slate-200 bg-white space-y-4"
+              >
+                <div className="space-y-1 border-b border-slate-100 pb-4">
+                  <h3 className="text-base font-bold text-slate-900">
+                    صدور حواله انتقال بین‌انباری ۲ مرحله‌ای (Split Shipment Consolidation)
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    جابه‌جایی کالا بین انبارهای تهران جهت تجمیع سفارش چندانباری و
+                    ارسال یک بسته واحد به مشتری
+                  </p>
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      تنوع کالای انتقالی (SKU)
+                    </label>
+                    <select
+                      value={transferVariantId}
+                      onChange={(e) =>
+                        setTransferVariantId(Number(e.target.value))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                    >
+                      {snapshot.variants.map((v) => (
+                        <option key={v.id} value={v.id}>
+                          {v.sku} — {v.colorFa} ({v.sizeOrModelFa})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        انبار مبدا (کسر موجودی)
+                      </label>
+                      <select
+                        value={transferSourceWhId}
+                        onChange={(e) =>
+                          setTransferSourceWhId(Number(e.target.value))
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      >
+                        {snapshot.warehouses.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            انبار #{w.id}: {w.code}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        انبار مقصد (تجمیع بسته)
+                      </label>
+                      <select
+                        value={transferTargetWhId}
+                        onChange={(e) =>
+                          setTransferTargetWhId(Number(e.target.value))
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      >
+                        {snapshot.warehouses.map((w) => (
+                          <option key={w.id} value={w.id}>
+                            انبار #{w.id}: {w.code}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        تعداد انتقالی
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        dir="ltr"
+                        value={transferQty}
+                        onChange={(e) => setTransferQty(Number(e.target.value))}
+                        className="w-full px-3 py-2 font-mono tabular-nums border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        شماره سریال (اختیاری)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={transferSerialCode}
+                        onChange={(e) => setTransferSerialCode(e.target.value)}
+                        placeholder="مثلاً SN-VM20V-1404-8803"
+                        className="w-full px-3 py-2 font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      علت انتقال / شماره سفارش چندانباری
+                    </label>
+                    <input
+                      type="text"
+                      value={transferReasonFa}
+                      onChange={(e) => setTransferReasonFa(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={warehouseBusy}
+                  className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-blue-600 transition-colors"
+                >
+                  ثبت مرحله ۱: ارسال حواله از انبار مبدا (IN_TRANSIT)
+                </button>
+              </form>
+
+              {/* Warehouse Transfers Table with Stage 2 Receive Confirmation Button */}
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 overflow-hidden bg-white">
+                <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      فهرست حواله‌های انتقال بین‌انباری (
+                      <span className="font-mono">warehouse_transfers</span>)
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      حواله‌های در وضعیت <span className="font-mono">IN_TRANSIT</span>{' '}
+                      با تایید مدیر انبار مقصد تکمیل می‌شوند.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="py-3 px-4">شماره حواله و کالا</th>
+                        <th className="py-3 px-4">مسیر انتقال (مبدا ← مقصد)</th>
+                        <th className="py-3 px-4">تعداد و سریال</th>
+                        <th className="py-3 px-4">وضعیت و تایید مرحله ۲</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {transferList.map((trf) => {
+                        const variant = snapshot.variants.find(
+                          (v) => v.id === trf.variantId
+                        );
+                        const srcWh = snapshot.warehouses.find(
+                          (w) => w.id === trf.sourceWarehouseId
+                        );
+                        const dstWh = snapshot.warehouses.find(
+                          (w) => w.id === trf.targetWarehouseId
+                        );
+                        return (
+                          <tr key={trf.id} className="hover:bg-slate-50/80">
+                            <td className="py-3.5 px-4">
+                              <div className="font-mono font-bold text-slate-900">
+                                {trf.transferNumber}
+                              </div>
+                              <div className="font-mono text-slate-500 mt-0.5">
+                                {variant?.sku}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-slate-800">
+                                از #{trf.sourceWarehouseId} ({srcWh?.code}) ← به #
+                                {trf.targetWarehouseId} ({dstWh?.code})
+                              </div>
+                              <div className="text-slate-500 truncate max-w-xs mt-0.5">
+                                {trf.reasonFa}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono tabular-nums">
+                              <div className="font-bold text-slate-900">
+                                {formatToman(trf.quantity)} واحد
+                              </div>
+                              {trf.serialCode && (
+                                <div className="text-blue-700 text-[11px]" dir="ltr">
+                                  {trf.serialCode}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              {trf.status === 'IN_TRANSIT' ? (
+                                <button
+                                  type="button"
+                                  disabled={warehouseBusy}
+                                  onClick={() => handleReceiveTransfer(trf.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700 transition-colors whitespace-nowrap"
+                                >
+                                  تایید دریافت در انبار #{trf.targetWarehouseId}
+                                </button>
+                              ) : (
+                                <div>
+                                  <span className="font-semibold text-emerald-700">
+                                    دریافت و تجمیع شد ✓
+                                  </span>
+                                  <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                                    توسط: {trf.receivedByUid}
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CHAPTER 4 TAB 3: Stocktaking (Surplus / Deficit) & Per-Warehouse Reorder Point Radar */}
+          {activeCh4Tab === 'STOCKTAKING_REORDER' && (
+            <div className="space-y-6">
+              {/* Reorder Point Alert Strip */}
+              <div className="p-5 rounded-xl border border-amber-300 bg-amber-50/50 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>
+                      رادار هشدار نقطه سفارش مجدد به تفکیک انبار (Sellable ≤
+                      Reorder Point) — {formatToman(lowStockAlerts.length)} ردیف نیازمند
+                      تامین یا حواله
+                    </span>
+                  </div>
+                </div>
+
+                {lowStockAlerts.length === 0 ? (
+                  <p className="text-xs text-emerald-800">
+                    تمامی اقلام در همه انبارها بالاتر از نقطه سفارش مجدد قرار
+                    دارند.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {lowStockAlerts.map((st) => {
+                      const variant = snapshot.variants.find(
+                        (v) => v.id === st.variantId
+                      );
+                      const wh = snapshot.warehouses.find(
+                        (w) => w.id === st.warehouseId
+                      );
+                      const sellable = st.onHand - st.reserved;
+                      return (
+                        <div
+                          key={st.id}
+                          className="p-3 rounded-lg bg-white border border-amber-300 text-xs flex items-center justify-between"
+                        >
+                          <div>
+                            <div className="font-mono font-bold text-slate-900">
+                              {variant?.sku}
+                            </div>
+                            <div className="text-slate-600">
+                              انبار #{st.warehouseId} ({wh?.code})
+                            </div>
+                          </div>
+                          <div className="text-left font-mono tabular-nums">
+                            <div className="font-bold text-red-600">
+                              قابل فروش: {formatToman(sellable)}
+                            </div>
+                            <div className="text-[11px] text-slate-500">
+                              نقطه سفارش: {formatToman(st.reorderPoint)}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                {/* Stocktaking & Reorder Point Form */}
+                <form
+                  onSubmit={handleRecordStocktaking}
+                  className="lg:col-span-5 p-6 lg:p-8 rounded-xl border border-slate-200 bg-white space-y-4"
+                >
+                  <div className="space-y-1 border-b border-slate-100 pb-4">
+                    <h3 className="text-base font-bold text-slate-900">
+                      ثبت سند انبارگردانی (کسری / اضافی) و نقطه سفارش مجدد
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      تعدیل رسمی موجودی فیزیکی انبار پس از شمارش دوره‌ای با ثبت در{' '}
+                      <span className="font-mono">inventory_adjustments</span>
+                    </p>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        انتخاب ردیف موجودی انبار (کالا + انبار)
+                      </label>
+                      <select
+                        value={stocktakingStockId}
+                        onChange={(e) =>
+                          setStocktakingStockId(Number(e.target.value))
+                        }
+                        className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                      >
+                        {snapshot.stocks.map((s) => {
+                          const v = snapshot.variants.find(
+                            (vr) => vr.id === s.variantId
+                          );
+                          const w = snapshot.warehouses.find(
+                            (wh) => wh.id === s.warehouseId
+                          );
+                          return (
+                            <option key={s.id} value={s.id}>
+                              انبار #{s.warehouseId} ({w?.code}) — {v?.sku} [فیزیکی:{' '}
+                              {s.onHand} | نقطه سفارش: {s.reorderPoint}]
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          نوع سند انبارگردانی
+                        </label>
+                        <select
+                          value={stocktakingType}
+                          onChange={(e) =>
+                            setStocktakingType(
+                              e.target.value as
+                                | 'SURPLUS'
+                                | 'DEFICIT'
+                                | 'REORDER_THRESHOLD_UPDATE'
+                            )
+                          }
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg"
+                        >
+                          <option value="SURPLUS">
+                            اضافی انبارگردانی (+ افزایش موجودی)
+                          </option>
+                          <option value="DEFICIT">
+                            کسری انبارگردانی (- کاهش موجودی)
+                          </option>
+                          <option value="REORDER_THRESHOLD_UPDATE">
+                            تغییر نقطه سفارش مجدد (Reorder Point)
+                          </option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block font-semibold text-slate-800 mb-1">
+                          {stocktakingType === 'REORDER_THRESHOLD_UPDATE'
+                            ? 'حد آستانه جدید نقطه سفارش'
+                            : 'تعداد اختلاف شمارش (واحد)'}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          dir="ltr"
+                          value={stocktakingAmount}
+                          onChange={(e) =>
+                            setStocktakingAmount(Number(e.target.value))
+                          }
+                          className="w-full px-3 py-2 font-mono tabular-nums border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        شرح صورت‌جلسه انبارگردانی
+                      </label>
+                      <input
+                        type="text"
+                        value={stocktakingReasonFa}
+                        onChange={(e) => setStocktakingReasonFa(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={warehouseBusy}
+                    className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-blue-600 transition-colors"
+                  >
+                    ثبت رسمی سند انبارگردانی در PostgreSQL
+                  </button>
+                </form>
+
+                {/* Inventory Adjustments History Table */}
+                <div className="lg:col-span-7 rounded-xl border border-slate-200 overflow-hidden bg-white">
+                  <div className="p-4 bg-slate-50 border-b border-slate-200">
+                    <h4 className="text-sm font-bold text-slate-900">
+                      اسناد ثبت‌شده انبارگردانی و تعدیلات موجودی (
+                      <span className="font-mono">inventory_adjustments</span>)
+                    </h4>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                        <tr>
+                          <th className="py-3 px-4">شماره سند و نوع</th>
+                          <th className="py-3 px-4">کالا و انبار</th>
+                          <th className="py-3 px-4">تغییر موجودی فیزیکی</th>
+                          <th className="py-3 px-4">شرح و زمان ثبت</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {adjustmentList.map((adj) => {
+                          const variant = snapshot.variants.find(
+                            (v) => v.id === adj.variantId
+                          );
+                          const wh = snapshot.warehouses.find(
+                            (w) => w.id === adj.warehouseId
+                          );
+                          return (
+                            <tr key={adj.id} className="hover:bg-slate-50/80">
+                              <td className="py-3.5 px-4">
+                                <div className="font-mono font-bold text-slate-900">
+                                  {adj.adjustmentNumber}
+                                </div>
+                                <span
+                                  className={`font-semibold ${
+                                    adj.adjustmentType === 'SURPLUS'
+                                      ? 'text-emerald-700'
+                                      : adj.adjustmentType === 'DEFICIT'
+                                      ? 'text-red-700'
+                                      : 'text-blue-700'
+                                  }`}
+                                >
+                                  {adj.adjustmentType === 'SURPLUS'
+                                    ? 'اضافی انبارگردانی'
+                                    : adj.adjustmentType === 'DEFICIT'
+                                    ? 'کسری انبارگردانی'
+                                    : 'بروزرسانی نقطه سفارش'}
+                                </span>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="font-mono font-semibold text-slate-800">
+                                  {variant?.sku}
+                                </div>
+                                <div className="text-slate-500">
+                                  انبار #{adj.warehouseId} ({wh?.code})
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4 font-mono tabular-nums">
+                                <div className="font-bold text-slate-900">
+                                  {formatToman(adj.previousOnHand)} ←{' '}
+                                  {formatToman(adj.newOnHand)} واحد
+                                </div>
+                                <div className="text-[11px] text-slate-500">
+                                  Delta:{' '}
+                                  {adj.quantityDelta > 0
+                                    ? `+${adj.quantityDelta}`
+                                    : adj.quantityDelta}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <div className="text-slate-700 max-w-xs truncate">
+                                  {adj.reasonFa}
+                                </div>
+                                <div className="font-mono text-[11px] text-slate-500 mt-0.5">
+                                  {adj.actorUid} ·{' '}
+                                  {formatJalaliDateTime(adj.createdAt)}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 3: CHAPTER 3 INTERACTIVE STUDIO — MATRIX CATALOG, ZOOM/VIDEO/PDF, COMPARISON & PRICE INQUIRY */}
+        <section
+          id="chapter-3-hub"
+          className="pt-12 border-t border-slate-200 space-y-8"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+            <div className="space-y-2">
+              <div className="text-xs text-slate-500">
+                <span>ماژول‌های اجرایی فصل ۳</span>
+                <span className="mx-1.5" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-mono">
+                  /api/bff/catalog · lib/search/persian-smart-search.ts
+                </span>
+              </div>
+              <h2 className="text-2xl font-bold text-slate-900">
+                ۰۱. استودیوی فصل ۳: کاتالوگ ماتریسی، گالری زوم و ویدیو/PDF، جدول مقایسه فنی و استعلام قیمت
+              </h2>
+              <p className="text-sm text-slate-600 max-w-3xl">
+                در این بخش می‌توانید تنوع‌های ترکیبی (رنگ/سایز/گارانتی) هر محصول،
+                بزرگ‌نمایی تصویر (Zoom 2.2x)، ویدیوی آنباکسینگ و کاتالوگ PDF،
+                جدول مقایسه کنار هم و ثبت استعلام قیمت پروژه‌ای در جدول{' '}
+                <span className="font-mono">price_inquiries</span> را به‌صورت زنده
+                آزمایش کنید.
+              </p>
+            </div>
+
+            {/* Segmented Tab Controls for Chapter 3 Modules */}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg shrink-0">
+              <button
+                onClick={() => setActiveCh3Tab('MATRIX_INSPECTOR')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  activeCh3Tab === 'MATRIX_INSPECTOR'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>۱. بازرس فنی، گالری زوم و افزودن تنوع ماتریسی</span>
+              </button>
+              <button
+                onClick={() => setActiveCh3Tab('COMPARISON_TABLE')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  activeCh3Tab === 'COMPARISON_TABLE'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Scale className="w-3.5 h-3.5" />
+                <span>
+                  ۲. جدول مقایسه فنی کنار هم ({formatToman(comparedProducts.length)}{' '}
+                  کالا)
+                </span>
+              </button>
+              <button
+                onClick={() => setActiveCh3Tab('PRICE_INQUIRY')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  activeCh3Tab === 'PRICE_INQUIRY'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <PhoneCall className="w-3.5 h-3.5" />
+                <span>
+                  ۳. استعلام قیمت پروژه‌ای ({formatToman(inquiryList.length)})
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* CHAPTER 3 TAB 1: Product Technical Specs, High-Res Zoom, Video/PDF & Live Matrix Variant Creator */}
+          {activeCh3Tab === 'MATRIX_INSPECTOR' && inspectedProduct && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              {/* Left/Right Column: Product Selector, Zoom Gallery, Video/PDF & Technical Specs Table */}
+              <div className="lg:col-span-7 p-6 lg:p-8 rounded-xl border border-slate-200 bg-white space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-900 mb-1">
+                      انتخاب کالا جهت بررسی ماتریس تنوع، زوم و جدول مشخصات فنی:
+                    </label>
+                    <select
+                      value={inspectedProduct.id}
+                      onChange={(e) =>
+                        setInspectedProductId(Number(e.target.value))
+                      }
+                      className="px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600 font-semibold text-slate-900"
+                    >
+                      {snapshot.products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.titleFa} ({p.skuBase})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setZoomActive((z) => !z)}
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                      zoomActive
+                        ? 'bg-blue-600 text-white border-blue-600'
+                        : 'bg-slate-100 text-slate-800 border-slate-200 hover:bg-slate-200'
+                    }`}
+                  >
+                    <ZoomIn className="w-3.5 h-3.5" />
+                    <span>
+                      {zoomActive ? 'بزرگ‌نمایی فعال (۲.۲ برابر)' : 'فعال‌سازی ذره‌بین زوم (2.2x)'}
+                    </span>
+                  </button>
+                </div>
+
+                {/* High-Res Image Zoom Box + Media Attachments (Video & PDF) */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-stretch">
+                  <div
+                    onClick={() => setZoomActive((z) => !z)}
+                    className="sm:col-span-6 relative aspect-[4/3] rounded-xl overflow-hidden border border-slate-200 bg-slate-100 cursor-zoom-in"
+                  >
+                    <Image
+                      src={
+                        PRODUCT_IMAGE_MAP[inspectedProduct.imageKey] || drillImg
+                      }
+                      alt={inspectedProduct.titleFa}
+                      fill
+                      referrerPolicy="no-referrer"
+                      className={`object-cover transition-transform duration-300 ${
+                        zoomActive ? 'scale-[2.15]' : 'scale-100 hover:scale-105'
+                      }`}
+                    />
+                    <div className="absolute bottom-2.5 right-2.5 left-2.5 px-2.5 py-1 rounded bg-slate-900/80 text-white text-[11px] flex items-center justify-between">
+                      <span>کلیک جهت تغییر بزرگ‌نمایی (Zoom)</span>
+                      <span className="font-mono">
+                        {zoomActive ? '2.2x' : '1.0x'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="sm:col-span-6 flex flex-col justify-between p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 text-xs">
+                    <div className="space-y-2">
+                      <div className="font-bold text-slate-900">
+                        پیوست‌های چندرسانه‌ای و فنی محصول
+                      </div>
+                      <p className="text-slate-600 leading-relaxed">
+                        ویدیوی آنباکسینگ/تست عملی ابزار و کاتالوگ PDF راهنمای
+                        فنی مستقیماً از موتور رسانه دوحالته (والیوم رانفلر/لیارا
+                        و S3) بارگذاری می‌شوند:
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      {inspectedProduct.unboxingVideoUrl && (
+                        <a
+                          href={inspectedProduct.unboxingVideoUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-full px-3 py-2 rounded-lg bg-slate-900 text-white font-semibold flex items-center justify-between hover:bg-blue-600 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Video className="w-3.5 h-3.5" />
+                            <span>پخش ویدیوی آنباکسینگ و تست عملی (MP4)</span>
+                          </span>
+                          <span className="font-mono text-[10px]">STREAM</span>
+                        </a>
+                      )}
+
+                      {inspectedProduct.catalogPdfUrl && (
+                        <a
+                          href={inspectedProduct.catalogPdfUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="w-full px-3 py-2 rounded-lg bg-white border border-slate-300 text-slate-800 font-semibold flex items-center justify-between hover:border-blue-600 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <FileText className="w-3.5 h-3.5 text-blue-600" />
+                            <span>دریافت کاتالوگ PDF و دفترچه راهنما</span>
+                          </span>
+                          <span className="font-mono text-[10px]">PDF</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Matrix Variants Selection Chips */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-bold text-slate-900">
+                    ماتریس تنوع‌های موجود این کالا ({formatToman(inspectedProductVariants.length)} ترکیب رنگ + سایز/مدل + گارانتی):
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {inspectedProductVariants.map((v) => {
+                      const isSelected = activeInspectedVariant?.id === v.id;
+                      return (
+                        <button
+                          key={v.id}
+                          type="button"
+                          onClick={() =>
+                            setSelectedVariantByProduct((prev) => ({
+                              ...prev,
+                              [inspectedProduct.id]: v.id,
+                            }))
+                          }
+                          className={`p-3 rounded-lg border text-right text-xs transition-colors space-y-1 ${
+                            isSelected
+                              ? 'border-blue-600 bg-blue-50/40 text-slate-900'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-400'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-mono font-bold">
+                            <span>{v.sku}</span>
+                            <span className="text-blue-700">
+                              {inspectedProduct.isInquireOnly
+                                ? 'استعلامی'
+                                : `${formatToman(v.priceToman)} تومان`}
+                            </span>
+                          </div>
+                          <div className="font-semibold">
+                            {v.colorFa} — {v.sizeOrModelFa}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {v.warrantyFa}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Standardized Technical Specifications Table */}
+                <div className="rounded-lg border border-slate-200 overflow-hidden">
+                  <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 text-xs font-bold text-slate-900 flex items-center justify-between">
+                    <span>جدول مشخصات فنی استاندارد (ابزارآلات و کمپینگ)</span>
+                    <span className="font-mono text-slate-500">
+                      ابعاد بسته: {inspectedProduct.dimensionsCm} cm · وزن:{' '}
+                      {formatToman(inspectedProduct.weightGrams)} گرم
+                    </span>
+                  </div>
+                  <table className="w-full text-right text-xs">
+                    <tbody className="divide-y divide-slate-200">
+                      {Object.entries(inspectedProduct.specsJson || {}).map(
+                        ([specKey, specVal]) => (
+                          <tr key={specKey} className="hover:bg-slate-50/60">
+                            <th className="py-2.5 px-4 bg-slate-50/50 font-semibold text-slate-700 w-48">
+                              {specKey}
+                            </th>
+                            <td className="py-2.5 px-4 text-slate-900 font-medium">
+                              {specVal}
+                            </td>
+                          </tr>
+                        )
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Right/Left Column: Live Add Matrix Variant Form (BFF Catalog API) */}
+              <form
+                onSubmit={handleAddMatrixVariant}
+                className="lg:col-span-5 p-6 lg:p-8 rounded-xl border border-slate-200 bg-slate-50 space-y-5"
+              >
+                <div className="space-y-1 border-b border-slate-200 pb-4">
+                  <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <PlusCircle className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>افزودن زنده تنوع ماتریسی جدید به PostgreSQL</span>
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    ثبت ترکیب جدید (رنگ + سایز/مدل/باتری + گارانتی) در جدول{' '}
+                    <span className="font-mono">product_variants</span> همراه با
+                    موجودی اولیه انبار
+                  </p>
+                </div>
+
+                <div className="space-y-3.5 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      محصول هدف
+                    </label>
+                    <select
+                      value={newVariantProductId}
+                      onChange={(e) =>
+                        setNewVariantProductId(Number(e.target.value))
+                      }
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    >
+                      {snapshot.products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.titleFa} ({p.skuBase})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        کد یکتای تنوع (SKU)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={newVariantSku}
+                        onChange={(e) => setNewVariantSku(e.target.value)}
+                        className="w-full px-3 py-2 font-mono bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        رنگ / پوشش بدنه
+                      </label>
+                      <input
+                        type="text"
+                        value={newVariantColorFa}
+                        onChange={(e) => setNewVariantColorFa(e.target.value)}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      سایز / مدل / ظرفیت باتری یا متعلقات پک
+                    </label>
+                    <input
+                      type="text"
+                      value={newVariantSizeFa}
+                      onChange={(e) => setNewVariantSizeFa(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      شرایط گارانتی و اصالت
+                    </label>
+                    <input
+                      type="text"
+                      value={newVariantWarrantyFa}
+                      onChange={(e) => setNewVariantWarrantyFa(e.target.value)}
+                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        قیمت مصرف‌کننده (تومان)
+                      </label>
+                      <input
+                        type="number"
+                        dir="ltr"
+                        value={newVariantPriceToman}
+                        onChange={(e) =>
+                          setNewVariantPriceToman(Number(e.target.value))
+                        }
+                        className="w-full px-3 py-2 font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        قیمت همکاری B2B (تومان)
+                      </label>
+                      <input
+                        type="number"
+                        dir="ltr"
+                        value={newVariantB2bPriceToman}
+                        onChange={(e) =>
+                          setNewVariantB2bPriceToman(Number(e.target.value))
+                        }
+                        className="w-full px-3 py-2 font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingCatalog}
+                  className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {submittingCatalog
+                    ? 'در حال ثبت تنوع ماتریسی در PostgreSQL...'
+                    : 'ثبت تنوع ماتریسی جدید + شارژ موجودی اولیه (۱۲ واحد)'}
+                </button>
+              </form>
+            </div>
+          )}
+
+          {/* CHAPTER 3 TAB 2: Side-by-Side Technical Comparison Matrix */}
+          {activeCh3Tab === 'COMPARISON_TABLE' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl border border-slate-200 bg-slate-50 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-bold text-slate-800">
+                    انتخاب کالاها برای مقایسه فنی کنار هم (حداکثر ۴ کالا):
+                  </span>
+                  {snapshot.products.map((p) => {
+                    const active = compareProductIds.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleToggleCompareProduct(p.id)}
+                        className={`px-3 py-1.5 rounded-md border font-medium transition-colors ${
+                          active
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+                        }`}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {p.brandFa} ({p.skuBase})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-700">
+                      <tr>
+                        <th className="py-4 px-4 w-52 font-bold">
+                          ویژگی / مشخصه فنی
+                        </th>
+                        {comparedProducts.map((prod) => (
+                          <th key={prod.id} className="py-4 px-4 min-w-[230px]">
+                            <div className="font-bold text-slate-900 text-sm">
+                              {prod.titleFa}
+                            </div>
+                            <div className="font-mono text-slate-500 mt-1">
+                              {prod.brandFa} · {prod.skuBase}
+                            </div>
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      <tr>
+                        <th className="py-3 px-4 bg-slate-50/60 font-semibold text-slate-700">
+                          قیمت پایه / وضعیت فروش
+                        </th>
+                        {comparedProducts.map((prod) => {
+                          const firstVar = snapshot.variants.find(
+                            (v) => v.productId === prod.id
+                          );
+                          return (
+                            <td
+                              key={prod.id}
+                              className="py-3 px-4 font-mono tabular-nums font-bold text-slate-900"
+                            >
+                              {prod.isInquireOnly ? (
+                                <span className="text-amber-700">
+                                  استعلام قیمت پروژه‌ای (تماس بگیرید)
+                                </span>
+                              ) : (
+                                `${formatToman(firstVar?.priceToman)} تومان`
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                      <tr>
+                        <th className="py-3 px-4 bg-slate-50/60 font-semibold text-slate-700">
+                          وزن و ابعاد بسته‌بندی
+                        </th>
+                        {comparedProducts.map((prod) => (
+                          <td
+                            key={prod.id}
+                            className="py-3 px-4 font-mono tabular-nums text-slate-700"
+                          >
+                            {formatToman(prod.weightGrams)} گرم ·{' '}
+                            {prod.dimensionsCm} cm
+                          </td>
+                        ))}
+                      </tr>
+                      <tr>
+                        <th className="py-3 px-4 bg-slate-50/60 font-semibold text-slate-700">
+                          شرایط مرجوعی و ردیابی سریال
+                        </th>
+                        {comparedProducts.map((prod) => (
+                          <td key={prod.id} className="py-3 px-4 text-slate-700">
+                            {prod.isReturnable
+                              ? 'قابل مرجوعی (۷ روز)'
+                              : 'غیرقابل مرجوعی (پلمپ ایمنی)'}{' '}
+                            ·{' '}
+                            {prod.requiresSerial
+                              ? 'الزام اسکن سریال'
+                              : 'بدون سریال'}
+                          </td>
+                        ))}
+                      </tr>
+                      {allComparisonSpecKeys.map((specKey) => (
+                        <tr key={specKey} className="hover:bg-slate-50/60">
+                          <th className="py-3 px-4 bg-slate-50/60 font-semibold text-slate-700">
+                            {specKey}
+                          </th>
+                          {comparedProducts.map((prod) => (
+                            <td
+                              key={prod.id}
+                              className="py-3 px-4 text-slate-900 font-medium"
+                            >
+                              {prod.specsJson?.[specKey] || '—'}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CHAPTER 3 TAB 3: Price Inquiry ("استعلام قیمت / تماس بگیرید") Form & Live PostgreSQL Inquiries Table */}
+          {activeCh3Tab === 'PRICE_INQUIRY' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <form
+                onSubmit={handleSubmitPriceInquiry}
+                className="lg:col-span-5 p-6 lg:p-8 rounded-xl border border-slate-200 bg-white space-y-4"
+              >
+                <div className="space-y-1 border-b border-slate-100 pb-4">
+                  <h3 className="text-base font-bold text-slate-900">
+                    ثبت درخواست «استعلام قیمت / پیش‌فاکتور پروژه‌ای»
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    ویژه تجهیزات سنگین صنعتی یا اقلام دارای نوسان ارزی (ثبت
+                    مستقیم در جدول <span className="font-mono">price_inquiries</span>)
+                  </p>
+                </div>
+
+                <div className="space-y-3 text-xs">
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      انتخاب کالا جهت استعلام قیمت
+                    </label>
+                    <select
+                      value={inquiryProductId}
+                      onChange={(e) =>
+                        setInquiryProductId(Number(e.target.value))
+                      }
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    >
+                      {snapshot.products.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.isInquireOnly ? '★ [استعلامی] ' : ''}
+                          {p.titleFa} ({p.skuBase})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        نام و نام خانوادگی درخواست‌کننده
+                      </label>
+                      <input
+                        type="text"
+                        value={inquiryCustomerName}
+                        onChange={(e) => setInquiryCustomerName(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        شماره موبایل (اعتبارسنجی Zod)
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={inquiryPhone}
+                        onChange={(e) => setInquiryPhone(e.target.value)}
+                        className="w-full px-3 py-2 font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        نام شرکت / پروژه عمرانی یا گروه کوهنوردی
+                      </label>
+                      <input
+                        type="text"
+                        value={inquiryCompany}
+                        onChange={(e) => setInquiryCompany(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-800 mb-1">
+                        تعداد درخواستی
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        dir="ltr"
+                        value={inquiryQty}
+                        onChange={(e) => setInquiryQty(Number(e.target.value))}
+                        className="w-full px-3 py-2 font-mono tabular-nums border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block font-semibold text-slate-800 mb-1">
+                      توضیحات فنی یا شرایط تحویل پروژه
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={inquiryNote}
+                      onChange={(e) => setInquiryNote(e.target.value)}
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingCatalog}
+                  className="w-full py-2.5 px-4 text-xs font-semibold text-slate-950 bg-amber-500 rounded-lg hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0"
+                >
+                  {submittingCatalog
+                    ? 'در حال ثبت در دیتابیس...'
+                    : 'ثبت رسمی درخواست استعلام قیمت در PostgreSQL'}
+                </button>
+              </form>
+
+              {/* Price Inquiries Table */}
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 overflow-hidden bg-white">
+                <div className="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900">
+                      درخواست‌های ثبت‌شده در جدول{' '}
+                      <span className="font-mono">price_inquiries</span>
+                    </h4>
+                    <p className="text-xs text-slate-500">
+                      آماده بررسی و صدور پیش‌فاکتور توسط کارشناس فروش B2B
+                    </p>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                      <tr>
+                        <th className="py-3 px-4">کالای مورد استعلام</th>
+                        <th className="py-3 px-4">مشتری / شرکت</th>
+                        <th className="py-3 px-4">تعداد و توضیحات پروژه</th>
+                        <th className="py-3 px-4">وضعیت و زمان ثبت</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200">
+                      {inquiryList.map((inq) => {
+                        const prod = snapshot.products.find(
+                          (p) => p.id === inq.productId
+                        );
+                        return (
+                          <tr key={inq.id} className="hover:bg-slate-50/70">
+                            <td className="py-3.5 px-4">
+                              <div className="font-bold text-slate-900">
+                                {prod?.titleFa || `کالا #${inq.productId}`}
+                              </div>
+                              <div className="font-mono text-slate-500 mt-0.5">
+                                {prod?.skuBase}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <div className="font-semibold text-slate-900">
+                                {inq.customerNameFa}
+                              </div>
+                              <div className="text-slate-500">
+                                {inq.companyNameFa || 'حقیقی'} ·{' '}
+                                <span className="font-mono" dir="ltr">
+                                  {inq.phone}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 max-w-xs">
+                              <div className="font-mono font-bold text-blue-700 tabular-nums">
+                                تعداد: {formatToman(inq.requestedQty)} دستگاه
+                              </div>
+                              <div className="text-slate-600 truncate mt-0.5">
+                                {inq.projectNoteFa || '—'}
+                              </div>
+                            </td>
+                            <td className="py-3.5 px-4 font-mono tabular-nums">
+                              <span className="font-semibold text-amber-700">
+                                {inq.status === 'PENDING'
+                                  ? 'در انتظار صدور پیش‌فاکتور'
+                                  : inq.status}
+                              </span>
+                              <div className="text-slate-500 mt-0.5">
+                                {formatJalaliDateTime(inq.createdAt)}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 3: CHAPTER 2 INTERACTIVE HUB — OTP/BFF, 8-ROLE RBAC & DUAL-MODE STORAGE */}
         <section
           id="chapter-2-hub"
           className="pt-12 border-t border-slate-200 space-y-8"
@@ -1406,7 +3880,7 @@ export default function ChapterOneWorkspace({
                 </span>
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
-                ۰۱. مرکز کنترل فصل ۲: احراز هویت OTP، لایه BFF، ماتریس ۸ نقش RBAC و آپلود دوحالته
+                ۰۲. مرکز کنترل فصل ۲: احراز هویت OTP، لایه BFF، ماتریس ۸ نقش RBAC و آپلود دوحالته
               </h2>
               <p className="text-sm text-slate-600 max-w-3xl">
                 در این بخش می‌توانید ارسال پیامک خدماتی (کاوه‌نگار، ملی‌پیامک،
@@ -2191,7 +4665,7 @@ export default function ChapterOneWorkspace({
           )}
         </section>
 
-        {/* SECTION 3: Interactive Iranian Zod Validator Lab */}
+        {/* SECTION 4: Interactive Iranian Zod Validator Lab */}
         <section
           id="zod-lab"
           className="pt-12 border-t border-slate-200 space-y-8"
@@ -2210,7 +4684,7 @@ export default function ChapterOneWorkspace({
                 <span>کلاینت + سرور BFF</span>
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
-                ۰۲. آزمایشگاه زنده اعتبارسنج‌های الگوریتمی ایران (Zod)
+                ۰۳. آزمایشگاه زنده اعتبارسنج‌های الگوریتمی ایران (Zod)
               </h2>
               <p className="text-sm text-slate-600 max-w-3xl">
                 تمامی ورودی‌ها ابتدا از لایه نرمال‌ساز اعداد فارسی (`۰-۹`) و عربی
@@ -2476,7 +4950,7 @@ export default function ChapterOneWorkspace({
           </form>
         </section>
 
-        {/* SECTION 4: Future-Proof PostgreSQL Schema & Silent Reservation Inspector */}
+        {/* SECTION 5: Future-Proof PostgreSQL Schema & Silent Reservation Inspector */}
         <section
           id="schema-inspector"
           className="pt-12 border-t border-slate-200 space-y-8"
@@ -2492,10 +4966,10 @@ export default function ChapterOneWorkspace({
                 <span className="mx-1.5" aria-hidden="true">
                   ·
                 </span>
-                <span>۱۲ جدول فعال در فصل ۱ و ۲</span>
+                <span>۱۳ جدول فعال در فصل ۱، ۲ و ۳</span>
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
-                ۰۳. کاوشگر زنده جداول PostgreSQL و شبیه‌ساز رزرو بی‌سروصدا
+                ۰۴. کاوشگر زنده جداول PostgreSQL و شبیه‌ساز رزرو بی‌سروصدا
               </h2>
               <p className="text-sm text-slate-600 max-w-3xl">
                 در جدول زیر می‌توانید رکوردهای واقعی ثبت‌شده در دیتابیس
@@ -2515,7 +4989,7 @@ export default function ChapterOneWorkspace({
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${loadingDb ? 'animate-spin' : ''}`}
                 />
-                <span>همگام‌سازی مجدد داده‌های پایه فصل ۱ و ۲</span>
+                <span>همگام‌سازی مجدد داده‌های پایه فصل ۱ تا ۳</span>
               </button>
             </div>
           </div>
@@ -2539,7 +5013,7 @@ export default function ChapterOneWorkspace({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              تنوع‌ها و بهای تمام‌شده (میانگین موزون / جایگزینی ارزی)
+              تنوع‌های ماتریسی و بهای تمام‌شده ({formatToman(snapshot.variants.length)})
             </button>
             <button
               onClick={() => setActiveSchemaTab('ORDERS')}
@@ -2605,7 +5079,8 @@ export default function ChapterOneWorkspace({
                               {product?.titleFa}
                             </div>
                             <div className="text-slate-500 font-mono tabular-nums mt-0.5">
-                              {variant?.sku} · {variant?.colorFa}
+                              {variant?.sku} · {variant?.colorFa} —{' '}
+                              {variant?.sizeOrModelFa}
                             </div>
                           </td>
                           <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700">
@@ -2711,10 +5186,12 @@ export default function ChapterOneWorkspace({
                             </div>
                           </td>
                           <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900">
-                            {formatToman(v.priceToman)}
+                            {v.priceToman > 0 ? formatToman(v.priceToman) : 'استعلامی'}
                           </td>
                           <td className="py-3.5 px-4 font-mono tabular-nums text-blue-700 font-semibold">
-                            {formatToman(v.b2bPriceToman)}
+                            {v.b2bPriceToman > 0
+                              ? formatToman(v.b2bPriceToman)
+                              : 'استعلامی'}
                           </td>
                           <td className="py-3.5 px-4 font-mono tabular-nums text-slate-700">
                             {formatToman(v.weightedAvgCostToman)}
@@ -2723,12 +5200,20 @@ export default function ChapterOneWorkspace({
                             {formatToman(v.replacementCostToman)}
                           </td>
                           <td className="py-3.5 px-4 font-mono tabular-nums">
-                            <span className="font-bold text-emerald-700">
-                              +{formatToman(realMarginToman)} تومان
-                            </span>
-                            <span className="block text-[11px] text-slate-500">
-                              (سود حسابداری: +{formatToman(accountingMarginToman)})
-                            </span>
+                            {v.priceToman > 0 ? (
+                              <>
+                                <span className="font-bold text-emerald-700">
+                                  +{formatToman(realMarginToman)} تومان
+                                </span>
+                                <span className="block text-[11px] text-slate-500">
+                                  (سود حسابداری: +{formatToman(accountingMarginToman)})
+                                </span>
+                              </>
+                            ) : (
+                              <span className="text-amber-700 font-semibold">
+                                محاسبه در پیش‌فاکتور ارزی روز
+                              </span>
+                            )}
                           </td>
                         </tr>
                       );
@@ -2845,7 +5330,7 @@ export default function ChapterOneWorkspace({
           )}
         </section>
 
-        {/* SECTION 5: 18-Chapter Roadmap & Architecture Blueprint */}
+        {/* SECTION 6: 18-Chapter Roadmap & Architecture Blueprint */}
         <section
           id="roadmap"
           className="pt-12 border-t border-slate-200 space-y-8"
@@ -2861,16 +5346,16 @@ export default function ChapterOneWorkspace({
                 <span className="mx-1.5" aria-hidden="true">
                   ·
                 </span>
-                <span>فصل ۱ و ۲ تکمیل‌شده</span>
+                <span>فصل ۱، ۲ و ۳ تکمیل‌شده</span>
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
-                ۰۴. نقشه راه فازبندی‌شده ۱۸ فصلی پروژه
+                ۰۵. نقشه راه فازبندی‌شده ۱۸ فصلی پروژه
               </h2>
               <p className="text-sm text-slate-600 max-w-3xl">
-                فصل اول و دوم به‌طور کامل روی دیتابیس PostgreSQL پیاده‌سازی و
-                تست شده‌اند. در گام بعدی آماده ورود به **فصل سوم (کاتالوگ
-                ماتریسی، مشخصات فنی، ویدیو/PDF، ابزار مقایسه، استعلام قیمت و
-                جستجوی هوشمند)** هستیم.
+                فصل اول، دوم و سوم به‌طور کامل روی دیتابیس PostgreSQL پیاده‌سازی
+                و تست شده‌اند. در گام بعدی آماده ورود به **فصل چهارم (چندانباری،
+                حواله انتقال بین‌انباری، انبارگردانی، هشدار موجودی و ردیابی شماره
+                سریال با بارکدخوان)** هستیم.
               </p>
             </div>
 
@@ -2967,7 +5452,7 @@ export default function ChapterOneWorkspace({
             <span className="mx-2" aria-hidden="true">
               ·
             </span>
-            <span>فصل ۱ و ۲ از نقشه راه ۱۸ فصلی</span>
+            <span>فصل ۱، ۲ و ۳ از نقشه راه ۱۸ فصلی</span>
           </div>
           <div className="font-mono tabular-nums">
             تاریخ امروز: {formatJalaliDate(new Date())}
