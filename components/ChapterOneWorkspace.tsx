@@ -59,6 +59,8 @@ import {
   formatJalaliDateTime,
   formatToman,
 } from '../lib/jalali.ts';
+import ChapterFiveCartHub from './ChapterFiveCartHub.tsx';
+import ChapterSixLogisticsPaymentHub from './ChapterSixLogisticsPaymentHub.tsx';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -342,6 +344,58 @@ export interface FoundationSnapshot {
     resultSummaryFa: string | null;
     createdAt: string;
   }>;
+  shippingConfigs?: Array<{
+    id: number;
+    configKey: string;
+    marginPercent: number;
+    freeShippingThresholdToman: number;
+    postBaseToman: number;
+    postPerKgToman: number;
+    tipaxBaseToman: number;
+    tipaxPerKgToman: number;
+    mashhadCourierBaseToman: number;
+    mashhadCourierPerKgToman: number;
+    mashhadCourierEnabled: boolean;
+    updatedByUid: string;
+    updatedAt: string;
+  }>;
+  paymentTransactions?: Array<{
+    id: number;
+    transactionNumber: string;
+    orderNumber: string;
+    cartSessionKey: string;
+    gatewayCode: string;
+    authorityToken: string;
+    shaparakRefId: string | null;
+    destinationCityFa: string;
+    shippingCarrier: string;
+    chargeableWeightGrams: number;
+    baseCarrierToman: number;
+    marginPercentApplied: number;
+    marginAmountToman: number;
+    isFreeShippingApplied: boolean;
+    shippingCostToman: number;
+    cartPayableToman: number;
+    totalGatewayPayableToman: number;
+    customerPhone: string;
+    status: string;
+    createdAt: string;
+    verifiedAt: string | null;
+  }>;
+  shipmentSmsLogs?: Array<{
+    id: number;
+    orderNumber: string;
+    recipientPhone: string;
+    shippingCarrier: string;
+    stage: string;
+    patternCode: string;
+    trackingCode: string | null;
+    trackingUrl: string | null;
+    deliveryPinCode: string | null;
+    reviewInviteScheduledFor: string | null;
+    messageBodyFa: string;
+    createdAt: string;
+  }>;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -383,9 +437,9 @@ const ROADMAP_CHAPTERS = [
   {
     ch: 6,
     phase: 1,
-    title: 'محاسبه‌گر ارسال پست/تیپاکس (+ درصد حاشیه)، پیک شهری و پیامک ۳ مرحله‌ای',
-    desc: 'ارسال رایگان شرطی، تفکیک اطلاع‌رسانی پیامکی خط خدماتی برای پست و تیپاکس در ۳ مرحله و لینک دعوت به نظردهی ۴۸ ساعت پس از تحویل.',
-    done: false,
+    title: 'محاسبه‌گر ارسال پست/تیپاکس (+ درصد حاشیه)، پیک شهری مشهد و پیامک ۳ مرحله‌ای',
+    desc: 'ارسال رایگان شرطی، پیک موتوری سریع شهری مشهد، درگاه شاپرکی و تفکیک اطلاع‌رسانی پیامکی خط خدماتی برای پست و تیپاکس در ۳ مرحله با پین ۴ رقمی تحویل.',
+    done: true,
   },
   {
     ch: 7,
@@ -1599,9 +1653,367 @@ export default function ChapterOneWorkspace({
   const serialList = snapshot.serialNumbers || [];
   const transferList = snapshot.warehouseTransfers || [];
   const adjustmentList = snapshot.inventoryAdjustments || [];
+  const cartSessionList = snapshot.cartSessions || [];
+  const cartItemList = snapshot.cartItems || [];
+  const discountCodeList = snapshot.discountCodes || [];
+  const bullmqJobList = snapshot.bullmqReservationJobs || [];
   const lowStockAlerts = snapshot.stocks.filter(
     (s) => s.onHand - s.reserved <= s.reorderPoint
   );
+
+  // Chapter 5 Interactive Hub State (Guest Cart + Browser Sync + OTP Merge + Max Discount Wins + BullMQ 30m Queue)
+  const [activeCh5Tab, setActiveCh5Tab] = useState<
+    'GUEST_CART_OTP' | 'DISCOUNT_ENGINE' | 'BULLMQ_QUEUE'
+  >('GUEST_CART_OTP');
+  const [activeCartSessionKey, setActiveCartSessionKey] = useState<string>(
+    'GUEST-CART-1404-001'
+  );
+  const [cartQuickVariantId, setCartQuickVariantId] = useState<number>(
+    initialSnapshot.variants[0]?.id || 1
+  );
+  const [cartQuickWarehouseId, setCartQuickWarehouseId] = useState<number>(
+    initialSnapshot.warehouses[0]?.id || 1
+  );
+  const [checkoutOtpPhone, setCheckoutOtpPhone] =
+    useState<string>('۰۹۱۲۳۴۵۶۷۸۹');
+  const [checkoutOtpCode, setCheckoutOtpCode] = useState<string>('۸۴۹۲۰۱');
+  const [discountCandidateInput, setDiscountCandidateInput] =
+    useState<string>('FOOLAD15');
+  const [forceReplaceDiscount, setForceReplaceDiscount] =
+    useState<boolean>(false);
+  const [lastDiscountComparison, setLastDiscountComparison] = useState<{
+    candidateCode: string;
+    candidateDiscountToman: number;
+    previousCode: string | null;
+    previousDiscountToman: number;
+    winningCode: string;
+    winningDiscountToman: number;
+    explanationFa: string;
+  } | null>(null);
+  const [cartBusy, setCartBusy] = useState<boolean>(false);
+
+  const activeCartSession =
+    cartSessionList.find((c) => c.sessionKey === activeCartSessionKey) ||
+    cartSessionList[0] ||
+    null;
+
+  const activeCartItems = useMemo(() => {
+    if (!activeCartSession) return [];
+    const items = snapshot.cartItems || [];
+    return items.filter(
+      (item) => item.cartSessionId === activeCartSession.id
+    );
+  }, [activeCartSession, snapshot.cartItems]);
+
+  const activeCartTotalUnits = useMemo(() => {
+    return activeCartItems.reduce((sum, item) => sum + item.quantity, 0);
+  }, [activeCartItems]);
+
+  const activeCartBullMqJob = useMemo(() => {
+    if (!activeCartSession) return null;
+    const jobs = snapshot.bullmqReservationJobs || [];
+    return (
+      jobs.find(
+        (j) =>
+          j.cartSessionId === activeCartSession.id &&
+          j.status === 'WAITING_DELAY'
+      ) ||
+      jobs.find((j) => j.cartSessionId === activeCartSession.id) ||
+      null
+    );
+  }, [activeCartSession, snapshot.bullmqReservationJobs]);
+
+  // همگام‌سازی هم‌زمان سبد خرید مهمان در مرورگر (localStorage) و دیتابیس ابری PostgreSQL
+  useEffect(() => {
+    try {
+      if (typeof window !== 'undefined' && activeCartSession) {
+        window.localStorage.setItem(
+          'fg_guest_cart_mirror_v5',
+          JSON.stringify({
+            sessionKey: activeCartSession.sessionKey,
+            status: activeCartSession.status,
+            appliedDiscountCode: activeCartSession.appliedDiscountCode,
+            payableToman: activeCartSession.payableToman,
+            reservedUntil: activeCartSession.reservedUntil,
+            itemsCount: activeCartTotalUnits,
+            syncedAt: new Date().toISOString(),
+          })
+        );
+      }
+    } catch {
+      // Ignore storage quota errors in sandboxed iframes
+    }
+  }, [activeCartSession, activeCartTotalUnits]);
+
+  const handleCartAddOrUpdateItem = async (
+    variantId: number,
+    warehouseId: number,
+    quantityDelta: number,
+    customSessionKey?: string
+  ) => {
+    setCartBusy(true);
+    try {
+      const targetKey =
+        customSessionKey ||
+        activeCartSession?.sessionKey ||
+        activeCartSessionKey;
+      const res = await fetch('/api/bff/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'ADD_OR_UPDATE_ITEM',
+          sessionKey: targetKey,
+          variantId,
+          warehouseId,
+          quantityDelta,
+          actorUid: currentUser?.uid || 'GUEST-BROWSER-SESSION',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در رزرو بی‌سروصدای سبد خرید.');
+      }
+      setSnapshot(json.snapshot);
+      if (quantityDelta > 0) {
+        setCartReservedCount((c) => c + quantityDelta);
+      }
+      setActionMessage({
+        type: 'success',
+        text: json.messageFa,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در به‌روزرسانی سبد خرید مهمان.',
+      });
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleSendCheckoutOtpForCart = async () => {
+    setCartBusy(true);
+    try {
+      const res = await fetch('/api/bff/auth/otp/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          phone: checkoutOtpPhone,
+          provider: 'KAVENEGAR',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ارسال کد تایید OTP.');
+      }
+      setSnapshot(json.snapshot);
+      if (json.sandboxCodePreview) {
+        setCheckoutOtpCode(json.sandboxCodePreview);
+      }
+      setActionMessage({
+        type: 'success',
+        text: `کد تایید OTP تسویه‌حساب ارسال و در کادر قرار گرفت (${json.sandboxCodePreview}). اکنون دکمه «تایید OTP و ادغام خودکار سبد مهمان» را بزنید.`,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error ? err.message : 'خطا در ارسال پیامک OTP.',
+      });
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleMergeGuestCartWithOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCartBusy(true);
+    try {
+      const targetKey =
+        activeCartSession?.sessionKey || activeCartSessionKey;
+      const res = await fetch('/api/bff/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'MERGE_WITH_OTP',
+          sessionKey: targetKey,
+          phone: checkoutOtpPhone,
+          otpCode: checkoutOtpCode,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ادغام سبد خرید مهمان با OTP.');
+      }
+      setSnapshot(json.snapshot);
+      setActionMessage({
+        type: 'success',
+        text: json.messageFa,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در تایید OTP و ادغام سبد مهمان.',
+      });
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleApplyDiscountWithMaxWins = async (codeToTest?: string) => {
+    const candidate = codeToTest || discountCandidateInput;
+    setCartBusy(true);
+    try {
+      const targetKey =
+        activeCartSession?.sessionKey || activeCartSessionKey;
+      const res = await fetch('/api/bff/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'APPLY_DISCOUNT',
+          sessionKey: targetKey,
+          discountCode: candidate,
+          forceReplace: forceReplaceDiscount,
+          actorUid: currentUser?.uid || 'GUEST-BROWSER-SESSION',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'کد تخفیف واجد شرایط سبد فعلی نیست.');
+      }
+      setSnapshot(json.snapshot);
+      if (json.result) {
+        setLastDiscountComparison({
+          candidateCode: json.result.candidateCode,
+          candidateDiscountToman: json.result.candidateDiscountToman,
+          previousCode: json.result.previousCode,
+          previousDiscountToman: json.result.previousDiscountToman,
+          winningCode: json.result.winningCode,
+          winningDiscountToman: json.result.winningDiscountToman,
+          explanationFa: json.result.explanationFa,
+        });
+      }
+      setActionMessage({
+        type: 'success',
+        text: json.messageFa,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در ارزیابی کد تخفیف شرطی.',
+      });
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleTriggerBullMq30MinExpiry = async (customSessionKey?: string) => {
+    setCartBusy(true);
+    try {
+      const targetKey =
+        customSessionKey ||
+        activeCartSession?.sessionKey ||
+        activeCartSessionKey;
+      const res = await fetch('/api/bff/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'TRIGGER_BULLMQ_EXPIRY',
+          sessionKey: targetKey,
+          actorUid: currentUser?.uid || 'BULLMQ-WORKER-SIMULATOR',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'خطا در اجرای شبیه‌ساز انقضای ۳۰ دقیقه‌ای BullMQ.'
+        );
+      }
+      setSnapshot(json.snapshot);
+      setActionMessage({
+        type: 'success',
+        text: json.messageFa,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در آزادسازی قفل ۳۰ دقیقه‌ای BullMQ.',
+      });
+    } finally {
+      setCartBusy(false);
+    }
+  };
+
+  const handleRevalidateAbandonedCart = async (customSessionKey?: string) => {
+    setCartBusy(true);
+    try {
+      const targetKey =
+        customSessionKey ||
+        activeCartSession?.sessionKey ||
+        activeCartSessionKey;
+      const res = await fetch('/api/bff/cart', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'REVALIDATE_ABANDONED_CART',
+          sessionKey: targetKey,
+          actorUid: currentUser?.uid || 'RETURNING-CUSTOMER',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(
+          json.error || 'خطا در استعلام مجدد موجودی سبد رهاشده.'
+        );
+      }
+      setSnapshot(json.snapshot);
+      setActiveCartSessionKey(targetKey);
+      setActionMessage({
+        type: 'success',
+        text: json.messageFa,
+      });
+    } catch (err) {
+      setActionMessage({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'خطا در احیای رزرو سبد رهاشده.',
+      });
+    } finally {
+      setCartBusy(false);
+    }
+  };
 
   // محصول انتخاب‌شده در بازرس فنی فصل ۳
   const inspectedProduct =
@@ -1650,22 +2062,22 @@ export default function ChapterOneWorkspace({
             ویترین فروشگاه
           </a>
           <a
-            href="#chapter-4-hub"
+            href="#chapter-6-hub"
             className="text-blue-600 font-semibold hover:text-blue-700 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۴: انبار و سریال بارکدخوان
+            فصل ۶: ارسال، پیک مشهد و شاپرک
           </a>
           <a
-            href="#chapter-3-hub"
+            href="#chapter-5-hub"
             className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۳: کاتالوگ ماتریسی
+            فصل ۵: سبد مهمان و صف BullMQ
           </a>
           <a
-            href="#chapter-2-hub"
+            href="#chapter-4-hub"
             className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۲: OTP و RBAC
+            فصل ۴: انبار و بارکدخوان
           </a>
           <a
             href="#roadmap"
@@ -1732,13 +2144,13 @@ export default function ChapterOneWorkspace({
             <div className="lg:col-span-7 flex flex-col justify-between p-8 lg:p-10 bg-slate-900 text-white rounded-2xl">
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                  <span>فصل ۱ تا ۴ تکمیل‌شده</span>
+                  <span>فصل ۱ تا ۶ تکمیل‌شده</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-mono">
                     تقویم شمسی: {formatJalaliDate(new Date())}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>چندانباری + بارکدخوان سریال + کارت گارانتی فعال</span>
+                  <span>پست/تیپاکس (+۱۵٪) + پیک شهری مشهد + شاپرک و پیامک ۳ مرحله‌ای</span>
                 </div>
 
                 <h1
@@ -1749,36 +2161,36 @@ export default function ChapterOneWorkspace({
                 </h1>
 
                 <p className="text-sm lg:text-base text-slate-300 leading-relaxed max-w-2xl">
-                  مجهز به عملیات چندانباری یکپارچه، حواله انتقال بین‌انباری ۲
-                  مرحله‌ای با گارد RBAC، انبارگردانی دوره‌ای و ردیابی ۲ مرحله‌ای
-                  شماره سریال با بارکدخوان سخت‌افزاری و اتصال خودکار به کارت
-                  گارانتی فاکتور.
+                  مجهز به محاسبه‌گر هوشمند وزن واقعی و حجمی پست و تیپاکس (+ درصد
+                  حاشیه قابل تنظیم ادمین)، پیک موتوری سریع شهری مشهد، آداپتور
+                  چنددرگاهی شاپرکی با شبیه‌ساز Callback و پیامک خدماتی ۳ مرحله‌ای
+                  همراه با کد امنیتی ۴ رقمی تحویل.
                 </p>
               </div>
 
               <div className="pt-8 mt-8 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <a
-                    href="#chapter-4-hub"
+                    href="#chapter-6-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>ورود به مرکز انبارداری فصل ۴ (بارکدخوان سریال / حواله / انبارگردانی)</span>
+                    <span>ورود به مرکز فصل ۶ (محاسبه‌گر پست/تیپاکس / پیک مشهد / شاپرک / پیامک ۳ مرحله‌ای)</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href="#chapter-3-hub"
+                    href="#chapter-5-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-200 bg-slate-800 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>استودیوی فصل ۳ (کاتالوگ ماتریسی)</span>
+                    <span>فصل ۵ (سبد مهمان و قفل ۳۰ دقیقه)</span>
                   </a>
                 </div>
 
                 <div className="text-xs text-slate-300 tabular-nums">
-                  <span>سبد رزرو آزمایشی شما: </span>
+                  <span>سبد فعال ({activeCartSession?.sessionKey || 'مهمان'}): </span>
                   <strong className="text-white font-mono">
-                    {formatToman(cartReservedCount)}
+                    {formatToman(activeCartTotalUnits)}
                   </strong>
-                  <span> قلم (قفل ۳۰ دقیقه‌ای)</span>
+                  <span> واحد (قفل ۳۰ دقیقه‌ای)</span>
                 </div>
               </div>
             </div>
@@ -1838,14 +2250,17 @@ export default function ChapterOneWorkspace({
 
             <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/60">
               <div className="text-xs text-slate-500">
-                شماره سریال‌های ثبت‌شده و کارت گارانتی (فصل ۴)
+                سبد خرید فعال و کدهای تخفیف شرطی (فصل ۵)
               </div>
               <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {formatToman(serialList.length)} سریال یونیک
+                {formatToman(activeCartTotalUnits)} واحد در سبد
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                حواله بین‌انباری: {formatToman(transferList.length)} · هشدار نقطه سفارش:{' '}
-                {formatToman(lowStockAlerts.length)}
+              <div className="mt-1 text-xs text-slate-500 tabular-nums">
+                کدهای تخفیف فعال: {formatToman(discountCodeList.length)} · صف BullMQ:{' '}
+                {formatToman(
+                  bullmqJobList.filter((j) => j.status === 'WAITING_DELAY').length
+                )}{' '}
+                Job
               </div>
             </div>
 
@@ -1854,10 +2269,10 @@ export default function ChapterOneWorkspace({
                 پیشرفت نقشه راه ۱۸ فصلی
               </div>
               <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                فصل ۴ / ۱۸
+                فصل ۵ / ۱۸
               </div>
               <div className="mt-1 text-xs text-emerald-700 font-medium">
-                چندانباری، حواله ۲ مرحله‌ای و اسکن سریال مستقر شد
+                سبد مهمان، ادغام OTP و صف ۳۰ دقیقه‌ای BullMQ مستقر شد
               </div>
             </div>
           </div>
@@ -2281,6 +2696,20 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 6 HUB: Smart Shipping Calculator (Post/Tipax + Margin%), Mashhad City Courier, Shaparak Payment Adapter & 3-Stage SMS */}
+        <ChapterSixLogisticsPaymentHub
+          snapshot={snapshot}
+          onSnapshotUpdate={setSnapshot}
+          onActionMessage={setActionMessage}
+        />
+
+        {/* CHAPTER 5 HUB: Guest Cart, 30-Minute Silent Reservation Lock, OTP Cart Merge, Conditional Discount Engine & BullMQ Delayed Queue */}
+        <ChapterFiveCartHub
+          snapshot={snapshot}
+          onSnapshotUpdate={setSnapshot}
+          onActionMessage={setActionMessage}
+        />
 
         {/* SECTION 2 (NEW): CHAPTER 4 MULTI-WAREHOUSE, BARCODE SERIAL & WARRANTY CARD OPERATIONS CENTER */}
         <section

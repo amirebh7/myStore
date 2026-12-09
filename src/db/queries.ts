@@ -14,10 +14,13 @@ import {
   mediaAssets,
   orders,
   otpRequests,
+  paymentTransactions,
   priceInquiries,
   products,
   productVariants,
   serialNumbers,
+  shipmentSmsLogs,
+  shippingConfigs,
   users,
   vendors,
   warehouses,
@@ -1049,18 +1052,145 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
       }
     }
 
+    // ۹.۵. داده‌های نمونه فصل ۶ (تنظیمات لجستیک پست/تیپاکس + ۱۵٪ حاشیه اضافه، پیک شهری مشهد، تراکنش شاپرکی و پیامک ۳ مرحله‌ای خدماتی)
+    const existingShippingCfg = await db.select().from(shippingConfigs);
+    if (existingShippingCfg.length === 0) {
+      await db
+        .insert(shippingConfigs)
+        .values({
+          configKey: 'DEFAULT_LOGISTICS_POLICY',
+          marginPercent: 15,
+          freeShippingThresholdToman: 18000000,
+          postBaseToman: 85000,
+          postPerKgToman: 24000,
+          tipaxBaseToman: 135000,
+          tipaxPerKgToman: 32000,
+          mashhadCourierBaseToman: 75000,
+          mashhadCourierPerKgToman: 12000,
+          mashhadCourierEnabled: true,
+          updatedByUid: 'STAFF-SUPER-01',
+        })
+        .onConflictDoNothing();
+    }
+
+    const existingPayments = await db.select().from(paymentTransactions);
+    if (existingPayments.length === 0) {
+      await db
+        .insert(paymentTransactions)
+        .values([
+          {
+            transactionNumber: 'SHP-1404-701',
+            orderNumber: 'ORD-1404-1001',
+            cartSessionKey: 'GUEST-CART-1404-001',
+            gatewayCode: 'BEHPARDAKHT_MELLAT',
+            authorityToken: 'BPM-AUTH-9988112233',
+            shaparakRefId: '404918273645',
+            destinationCityFa: 'مشهد',
+            shippingCarrier: 'MASHHAD_COURIER',
+            chargeableWeightGrams: 5400,
+            baseCarrierToman: 147000,
+            marginPercentApplied: 0,
+            marginAmountToman: 0,
+            isFreeShippingApplied: true,
+            shippingCostToman: 0,
+            cartPayableToman: 29100000,
+            totalGatewayPayableToman: 29100000,
+            customerPhone: '09121112233',
+            status: 'VERIFIED_PAID',
+            verifiedAt: new Date(Date.now() - 40 * 60 * 1000),
+          },
+          {
+            transactionNumber: 'SHP-1404-702',
+            orderNumber: 'ORD-1404-1002-PENDING',
+            cartSessionKey: 'GUEST-CART-1404-001',
+            gatewayCode: 'SAMAN_SEP',
+            authorityToken: 'SEP-AUTH-7766554433',
+            shaparakRefId: null,
+            destinationCityFa: 'تهران',
+            shippingCarrier: 'TIPAX',
+            chargeableWeightGrams: 5400,
+            baseCarrierToman: 327000,
+            marginPercentApplied: 15,
+            marginAmountToman: 49050,
+            isFreeShippingApplied: false,
+            shippingCostToman: 376050,
+            cartPayableToman: 14650000,
+            totalGatewayPayableToman: 15026050,
+            customerPhone: '09123334455',
+            status: 'PENDING_GATEWAY',
+          },
+        ])
+        .onConflictDoNothing();
+    }
+
+    const existingSmsLogs = await db.select().from(shipmentSmsLogs);
+    if (existingSmsLogs.length === 0) {
+      const reviewSchedule = new Date(Date.now() + 36 * 60 * 60 * 1000);
+      await db.insert(shipmentSmsLogs).values([
+        {
+          orderNumber: 'ORD-1404-1001',
+          recipientPhone: '09121112233',
+          shippingCarrier: 'MASHHAD_COURIER',
+          stage: 'STAGE_1_PREPARING',
+          patternCode: 'LOOKUP_CH6_STAGE1_MASHHAD',
+          message_body_fa:
+            'فولاد و قله: پرداخت سفارش ORD-1404-1001 از طریق شاپرک تایید شد. بسته شما در حال آماده‌سازی و تحویل به پیک موتوری سریع شهری مشهد (بازه تحویل امروز ۱۴ تا ۱۸) می‌باشد.',
+        } as never,
+      ]).catch(() => undefined);
+
+      // Insert using camelCase columns defined in schema.ts
+      const currentSmsRows = await db.select().from(shipmentSmsLogs);
+      if (currentSmsRows.length === 0) {
+        await db.insert(shipmentSmsLogs).values([
+          {
+            orderNumber: 'ORD-1404-1001',
+            recipientPhone: '09121112233',
+            shippingCarrier: 'MASHHAD_COURIER',
+            stage: 'STAGE_1_PREPARING',
+            patternCode: 'LOOKUP_CH6_STAGE1_MASHHAD',
+            messageBodyFa:
+              'فولاد و قله: پرداخت سفارش ORD-1404-1001 تایید شد (شماره مرجع شاپرک: 404918273645). مرسوله در حال بسته‌بندی و تحویل به پیک موتوری سریع شهری مشهد در بازه ۲ ساعته است.',
+          },
+          {
+            orderNumber: 'ORD-1404-1001',
+            recipientPhone: '09121112233',
+            shippingCarrier: 'TIPAX',
+            stage: 'STAGE_2_DISPATCHED',
+            patternCode: 'LOOKUP_CH6_STAGE2_TIPAX_PIN',
+            trackingCode: 'TPX-1404-8849201',
+            trackingUrl: 'https://tipaxco.com/tracking?id=TPX-1404-8849201',
+            deliveryPinCode: '7492',
+            messageBodyFa:
+              'فولاد و قله: سفارش ORD-1404-1001 تحویل تیپاکس شد. کد رهگیری: TPX-1404-8849201 | لینک رهگیری: https://tipaxco.com/tracking?id=TPX-1404-8849201 | کد امنیتی ۴ رقمی تحویل مرسوله: 7492',
+          },
+          {
+            orderNumber: 'ORD-1404-1001',
+            recipientPhone: '09121112233',
+            shippingCarrier: 'TIPAX',
+            stage: 'STAGE_3_DELIVERED_REVIEW',
+            patternCode: 'LOOKUP_CH6_STAGE3_DELIVERED_48H',
+            trackingCode: 'TPX-1404-8849201',
+            reviewInviteScheduledFor: reviewSchedule,
+            messageBodyFa:
+              'فولاد و قله: مرسوله ORD-1404-1001 با موفقیت تحویل گردید. لینک اختصاصی ثبت نظر، امتیاز و تجربه کاربری شما تا ۳۶ ساعت آینده فعال است: https://foolad-gholleh.ir/reviews/ORD-1404-1001',
+          },
+        ]);
+      }
+    }
+
     // ۱۰. ثبت در جدول Audit Log
     await db.insert(auditLogs).values({
       actorUid,
       actorRole: 'SUPER_ADMIN',
-      action: 'CHAPTER_1_TO_5_CART_BULLMQ_DISCOUNT_SEED',
+      action: 'CHAPTER_1_TO_6_LOGISTICS_SHAPARAK_SMS_SEED',
       entityType: 'SYSTEM_SCHEMA',
-      entityId: 'CH-05',
+      entityId: 'CH-06',
       diffJson: {
         vendorCode: mainVendor.code,
         productsCount: sampleProducts.length,
         multiWarehouseSerialReady: true,
         guestCartAndBullMqReady: true,
+        shippingShaparakSmsReady: true,
       },
       ipAddress: '127.0.0.1',
     });
@@ -1068,14 +1198,14 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
     return { ok: true };
   } catch (error) {
     console.error('Database seed failed:', error);
-    throw new Error('خطا در مقداردهی اولیه داده‌های پایه فصل ۱ تا ۵.', {
+    throw new Error('خطا در مقداردهی اولیه داده‌های پایه فصل ۱ تا ۶.', {
       cause: error,
     });
   }
 }
 
 /**
- * خواندن وضعیت کامل جداول فصل ۱ تا ۵ برای نمایش زنده در داشبورد و ویترین
+ * خواندن وضعیت کامل جداول فصل ۱ تا ۶ برای نمایش زنده در داشبورد و ویترین
  */
 export async function getChapterOneFoundationSnapshot() {
   try {
@@ -1084,14 +1214,16 @@ export async function getChapterOneFoundationSnapshot() {
     const allSerials = await db.select().from(serialNumbers);
     const allDiscounts = await db.select().from(discountCodes);
     const allCarts = await db.select().from(cartSessions);
+    const allShippingConfigs = await db.select().from(shippingConfigs);
     if (
       allVendors.length === 0 ||
       allVariants.length < 8 ||
       allSerials.length === 0 ||
       allDiscounts.length === 0 ||
-      allCarts.length === 0
+      allCarts.length === 0 ||
+      allShippingConfigs.length === 0
     ) {
-      await seedChapterOneFoundation('AUTO_BOOTSTRAP_CH5');
+      await seedChapterOneFoundation('AUTO_BOOTSTRAP_CH6');
     }
 
     const [
@@ -1115,6 +1247,9 @@ export async function getChapterOneFoundationSnapshot() {
       cartItemRows,
       discountCodeRows,
       bullmqJobRows,
+      shippingConfigRows,
+      paymentTransactionRows,
+      shipmentSmsLogRows,
     ] = await Promise.all([
       db.select().from(vendors),
       db.select().from(warehouses),
@@ -1168,6 +1303,17 @@ export async function getChapterOneFoundationSnapshot() {
         .from(bullmqReservationJobs)
         .orderBy(desc(bullmqReservationJobs.createdAt))
         .limit(15),
+      db.select().from(shippingConfigs).orderBy(shippingConfigs.id),
+      db
+        .select()
+        .from(paymentTransactions)
+        .orderBy(desc(paymentTransactions.createdAt))
+        .limit(15),
+      db
+        .select()
+        .from(shipmentSmsLogs)
+        .orderBy(desc(shipmentSmsLogs.createdAt))
+        .limit(15),
     ]);
 
     return {
@@ -1191,9 +1337,12 @@ export async function getChapterOneFoundationSnapshot() {
       cartItems: cartItemRows,
       discountCodes: discountCodeRows,
       bullmqReservationJobs: bullmqJobRows,
+      shippingConfigs: shippingConfigRows,
+      paymentTransactions: paymentTransactionRows,
+      shipmentSmsLogs: shipmentSmsLogRows,
     };
   } catch (error) {
-    console.error('Failed to fetch Chapter 1-5 snapshot:', error);
+    console.error('Failed to fetch Chapter 1-6 snapshot:', error);
     throw new Error('خطا در دریافت اطلاعات پایه از دیتابیس PostgreSQL.', {
       cause: error,
     });
@@ -3582,5 +3731,723 @@ export async function revalidateAndRestoreAbandonedCart(params: {
     });
   }
 }
+
+
+/**
+ * فصل ۶ — محاسبه‌گر هوشمند هزینه ارسال پست پیشتاز، تیپاکس (+ درصد حاشیه اضافه ادمین)، ارسال رایگان شرطی و پیک موتوری سریع شهری مشهد
+ * فرمول وزن محاسباتی: Chargeable Weight = MAX(Actual Weight, Volumetric Weight)
+ */
+export async function calculateShippingQuotesForCart(params: {
+  sessionKey: string;
+  destinationCityFa: string;
+  customLengthCm?: number;
+  customWidthCm?: number;
+  customHeightCm?: number;
+}) {
+  try {
+    const cleanSessionKey =
+      normalizePersianDigits(params.sessionKey).trim() ||
+      'GUEST-CART-1404-001';
+    const cleanCityFa = params.destinationCityFa.trim() || 'مشهد';
+
+    const [cfgRow] = await db.select().from(shippingConfigs).limit(1);
+    const config = cfgRow ?? {
+      configKey: 'DEFAULT_LOGISTICS_POLICY',
+      marginPercent: 15,
+      freeShippingThresholdToman: 18000000,
+      postBaseToman: 85000,
+      postPerKgToman: 24000,
+      tipaxBaseToman: 135000,
+      tipaxPerKgToman: 32000,
+      mashhadCourierBaseToman: 75000,
+      mashhadCourierPerKgToman: 12000,
+      mashhadCourierEnabled: true,
+    };
+
+    const [session] = await db
+      .select()
+      .from(cartSessions)
+      .where(eq(cartSessions.sessionKey, cleanSessionKey));
+
+    const items = session
+      ? await db
+          .select()
+          .from(cartItems)
+          .where(eq(cartItems.cartSessionId, session.id))
+      : [];
+
+    const allVariants = await db.select().from(productVariants);
+    const allProducts = await db.select().from(products);
+    const variantMap = new Map(allVariants.map((v) => [v.id, v]));
+    const productMap = new Map(allProducts.map((p) => [p.id, p]));
+
+    let actualWeightGrams = 0;
+    let totalVolumeCm3 = 0;
+
+    if (items.length > 0) {
+      for (const item of items) {
+        const v = variantMap.get(item.variantId);
+        const p = v ? productMap.get(v.productId) : undefined;
+        const unitWeight = p?.weightGrams ?? 1800;
+        const rawDims = p?.dimensionsCm as
+          | string
+          | { length: number; width: number; height: number }
+          | undefined;
+        let dimL = 35;
+        let dimW = 25;
+        let dimH = 15;
+        if (typeof rawDims === 'string') {
+          const parts = rawDims
+            .split(/[xX×*-\s]+/)
+            .map((n) => Number(n.trim()))
+            .filter((n) => !isNaN(n) && n > 0);
+          if (parts.length >= 3) {
+            dimL = parts[0];
+            dimW = parts[1];
+            dimH = parts[2];
+          }
+        } else if (rawDims && typeof rawDims === 'object') {
+          dimL = Number(rawDims.length) || 35;
+          dimW = Number(rawDims.width) || 25;
+          dimH = Number(rawDims.height) || 15;
+        }
+        actualWeightGrams += unitWeight * item.quantity;
+        totalVolumeCm3 += dimL * dimW * dimH * item.quantity;
+      }
+    } else {
+      actualWeightGrams = 3200;
+      totalVolumeCm3 = 42 * 30 * 20;
+    }
+
+    if (
+      params.customLengthCm &&
+      params.customWidthCm &&
+      params.customHeightCm &&
+      params.customLengthCm > 0 &&
+      params.customWidthCm > 0 &&
+      params.customHeightCm > 0
+    ) {
+      totalVolumeCm3 =
+        params.customLengthCm * params.customWidthCm * params.customHeightCm;
+    }
+
+    // وزن حجمی استاندارد پستی و تیپاکس (طول × عرض × ارتفاع تقسیم بر ۵۰۰۰ به کیلوگرم، ضربدر ۱۰۰۰ به گرم)
+    const volumetricWeightGrams = Math.round((totalVolumeCm3 / 5000) * 1000);
+    const chargeableWeightGrams = Math.max(
+      actualWeightGrams,
+      volumetricWeightGrams
+    );
+    const chargeableKg = Math.max(1, Math.ceil(chargeableWeightGrams / 1000));
+
+    const cartPayableToman = session?.payableToman ?? 14650000;
+    const isFreeShippingEligible =
+      cartPayableToman >= config.freeShippingThresholdToman;
+
+    // ۱. محاسبه پست پیشتاز جمهوری اسلامی ایران (+ درصد حاشیه اضافه ادمین)
+    const postBaseRate =
+      config.postBaseToman + chargeableKg * config.postPerKgToman;
+    const postMarginToman = Math.round(
+      (postBaseRate * config.marginPercent) / 100
+    );
+    const postFinalBeforeFree = postBaseRate + postMarginToman;
+    const postPayableToman = isFreeShippingEligible ? 0 : postFinalBeforeFree;
+
+    // ۲. محاسبه تیپاکس اکسپرس بین‌شهری (+ درصد حاشیه اضافه ادمین)
+    const tipaxBaseRate =
+      config.tipaxBaseToman + chargeableKg * config.tipaxPerKgToman;
+    const tipaxMarginToman = Math.round(
+      (tipaxBaseRate * config.marginPercent) / 100
+    );
+    const tipaxFinalBeforeFree = tipaxBaseRate + tipaxMarginToman;
+    const tipaxPayableToman = isFreeShippingEligible ? 0 : tipaxFinalBeforeFree;
+
+    // ۳. پیک موتوری سریع شهری ویژه شهر مشهد (MASHHAD_COURIER)
+    const isMashhadCity = cleanCityFa === 'مشهد';
+    const mashhadBaseRate =
+      config.mashhadCourierBaseToman +
+      chargeableKg * config.mashhadCourierPerKgToman;
+    const mashhadPayableToman = isFreeShippingEligible ? 0 : mashhadBaseRate;
+
+    const quotes = [
+      {
+        carrierCode: 'POST' as const,
+        carrierTitleFa: `پست پیشتاز سراسری (+${config.marginPercent}٪ حاشیه بسته‌بندی و بیمه)`,
+        available: true,
+        estimatedDeliveryFa: isMashhadCity ? '۲۴ تا ۴۸ ساعت کاری' : '۲ تا ۴ روز کاری',
+        baseCarrierToman: postBaseRate,
+        marginPercent: config.marginPercent,
+        marginAmountToman: postMarginToman,
+        rawTotalToman: postFinalBeforeFree,
+        finalShippingCostToman: postPayableToman,
+        isFreeShippingApplied: isFreeShippingEligible,
+      },
+      {
+        carrierCode: 'TIPAX' as const,
+        carrierTitleFa: `تیپاکس اکسپرس درب منزل (+${config.marginPercent}٪ حاشیه لجستیک صنعتی)`,
+        available: true,
+        estimatedDeliveryFa: isMashhadCity ? '۲۴ ساعت کاری' : '۱ تا ۲ روز کاری',
+        baseCarrierToman: tipaxBaseRate,
+        marginPercent: config.marginPercent,
+        marginAmountToman: tipaxMarginToman,
+        rawTotalToman: tipaxFinalBeforeFree,
+        finalShippingCostToman: tipaxPayableToman,
+        isFreeShippingApplied: isFreeShippingEligible,
+      },
+      {
+        carrierCode: 'MASHHAD_COURIER' as const,
+        carrierTitleFa: 'پیک موتوری سریع شهری مشهد (تحویل ۲ تا ۳ ساعته)',
+        available: isMashhadCity && config.mashhadCourierEnabled,
+        unavailableReasonFa: !isMashhadCity
+          ? 'پیک موتوری سریع شهری فقط برای شهر «مشهد» فعال است؛ برای سایر شهرها پست پیشتاز یا تیپاکس انتخاب می‌شود.'
+          : undefined,
+        estimatedDeliveryFa: 'تحویل فوری امروز (بازه ۲ تا ۳ ساعته در مشهد)',
+        baseCarrierToman: mashhadBaseRate,
+        marginPercent: 0,
+        marginAmountToman: 0,
+        rawTotalToman: mashhadBaseRate,
+        finalShippingCostToman: mashhadPayableToman,
+        isFreeShippingApplied: isFreeShippingEligible,
+      },
+    ];
+
+    return {
+      sessionKey: cleanSessionKey,
+      destinationCityFa: cleanCityFa,
+      actualWeightGrams,
+      volumetricWeightGrams,
+      chargeableWeightGrams,
+      chargeableKg,
+      cartPayableToman,
+      freeShippingThresholdToman: config.freeShippingThresholdToman,
+      isFreeShippingEligible,
+      remainingForFreeShippingToman: Math.max(
+        0,
+        config.freeShippingThresholdToman - cartPayableToman
+      ),
+      marginPercent: config.marginPercent,
+      quotes,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در محاسبه هوشمند هزینه ارسال پست، تیپاکس و پیک مشهد.', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * فصل ۶ — بروزرسانی تنظیمات درصد حاشیه اضافه پست/تیپاکس، سقف ارسال رایگان و تعرفه پیک شهری مشهد توسط ادمین
+ */
+export async function updateShippingLogisticsConfig(params: {
+  marginPercent: number;
+  freeShippingThresholdToman: number;
+  mashhadCourierBaseToman: number;
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const cleanMargin = Math.min(50, Math.max(0, Math.round(params.marginPercent)));
+    const cleanThreshold = Math.max(0, Math.round(params.freeShippingThresholdToman));
+    const cleanMashhadBase = Math.max(20000, Math.round(params.mashhadCourierBaseToman));
+
+    const [existing] = await db.select().from(shippingConfigs).limit(1);
+    let updatedCfg;
+
+    if (existing) {
+      [updatedCfg] = await db
+        .update(shippingConfigs)
+        .set({
+          marginPercent: cleanMargin,
+          freeShippingThresholdToman: cleanThreshold,
+          mashhadCourierBaseToman: cleanMashhadBase,
+          updatedByUid: params.actorUid,
+          updatedAt: new Date(),
+        })
+        .where(eq(shippingConfigs.id, existing.id))
+        .returning();
+    } else {
+      [updatedCfg] = await db
+        .insert(shippingConfigs)
+        .values({
+          configKey: 'DEFAULT_LOGISTICS_POLICY',
+          marginPercent: cleanMargin,
+          freeShippingThresholdToman: cleanThreshold,
+          mashhadCourierBaseToman: cleanMashhadBase,
+          updatedByUid: params.actorUid,
+        })
+        .returning();
+    }
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'SUPER_ADMIN',
+      action: 'SHIPPING_LOGISTICS_POLICY_UPDATED',
+      entityType: 'SHIPPING_CONFIG',
+      entityId: updatedCfg.configKey,
+      diffJson: {
+        marginPercent: cleanMargin,
+        freeShippingThresholdToman: cleanThreshold,
+        mashhadCourierBaseToman: cleanMashhadBase,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      shippingConfig: updatedCfg,
+      messageFa: `سیاست لجستیک بروزرسانی شد: درصد حاشیه اضافه پست/تیپاکس روی +${cleanMargin}٪ و سقف ارسال رایگان روی ${cleanThreshold.toLocaleString('fa-IR')} تومان تنظیم گردید.`,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در ذخیره تنظیمات درصد حاشیه ارسال و پیک مشهد.', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * فصل ۶ — ایجاد تراکنش و توکن شاپرکی (آداپتور چنددرگاهی به‌پرداخت ملت، سامان SEP و زرین‌پال)
+ */
+export async function initiateShaparakGatewayTransaction(params: {
+  sessionKey: string;
+  gatewayCode: 'BEHPARDAKHT_MELLAT' | 'SAMAN_SEP' | 'ZARINPAL';
+  destinationCityFa: string;
+  shippingCarrier: 'POST' | 'TIPAX' | 'MASHHAD_COURIER';
+  customerPhoneRaw: string;
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const mobileCheck = validateIranianMobile(params.customerPhoneRaw);
+    if (!mobileCheck.valid) {
+      throw new Error(mobileCheck.reasonFa);
+    }
+
+    if (
+      params.shippingCarrier === 'MASHHAD_COURIER' &&
+      params.destinationCityFa.trim() !== 'مشهد'
+    ) {
+      throw new Error(
+        'پیک موتوری سریع شهری مشهد فقط برای مقصد شهر «مشهد» قابل انتخاب است.'
+      );
+    }
+
+    const quoteSummary = await calculateShippingQuotesForCart({
+      sessionKey: params.sessionKey,
+      destinationCityFa: params.destinationCityFa,
+    });
+
+    const chosenQuote = quoteSummary.quotes.find(
+      (q) => q.carrierCode === params.shippingCarrier
+    );
+    if (!chosenQuote || !chosenQuote.available) {
+      throw new Error('روش ارسال انتخاب‌شده برای شهر مقصد در دسترس نیست.');
+    }
+
+    const randSuffix = crypto.randomInt(1000, 9999);
+    const transactionNumber = `SHP-1404-${randSuffix}`;
+    const orderNumber = `ORD-1404-${randSuffix}`;
+    const prefixMap = {
+      BEHPARDAKHT_MELLAT: 'BPM',
+      SAMAN_SEP: 'SEP',
+      ZARINPAL: 'ZRN',
+    };
+    const authorityToken = `${prefixMap[params.gatewayCode]}-AUTH-${Date.now().toString().slice(-6)}${crypto.randomInt(100, 999)}`;
+
+    const totalGatewayPayableToman =
+      quoteSummary.cartPayableToman + chosenQuote.finalShippingCostToman;
+
+    const [createdTx] = await db
+      .insert(paymentTransactions)
+      .values({
+        transactionNumber,
+        orderNumber,
+        cartSessionKey: quoteSummary.sessionKey,
+        gatewayCode: params.gatewayCode,
+        authorityToken,
+        destinationCityFa: quoteSummary.destinationCityFa,
+        shippingCarrier: params.shippingCarrier,
+        chargeableWeightGrams: quoteSummary.chargeableWeightGrams,
+        baseCarrierToman: chosenQuote.baseCarrierToman,
+        marginPercentApplied: chosenQuote.marginPercent,
+        marginAmountToman: chosenQuote.marginAmountToman,
+        isFreeShippingApplied: chosenQuote.isFreeShippingApplied,
+        shippingCostToman: chosenQuote.finalShippingCostToman,
+        cartPayableToman: quoteSummary.cartPayableToman,
+        totalGatewayPayableToman,
+        customerPhone: mobileCheck.normalized,
+        status: 'PENDING_GATEWAY',
+      })
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'CUSTOMER',
+      action: 'SHAPARAK_GATEWAY_TOKEN_ISSUED',
+      entityType: 'PAYMENT_TRANSACTION',
+      entityId: createdTx.transactionNumber,
+      diffJson: {
+        gatewayCode: params.gatewayCode,
+        authorityToken,
+        shippingCarrier: params.shippingCarrier,
+        totalGatewayPayableToman,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      transaction: createdTx,
+      messageFa: `توکن درگاه شاپرکی (${params.gatewayCode}) با شناسه ${authorityToken} و مبلغ نهایی ${totalGatewayPayableToman.toLocaleString('fa-IR')} تومان صادر شد؛ آماده شبیه‌سازی بازگشت موفق یا ناموفق بانکی.`,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در صدور توکن درگاه پرداخت شاپرکی.', { cause: error });
+  }
+}
+
+/**
+ * فصل ۶ — شبیه‌ساز بازگشت از درگاه پرداخت شاپرکی (Callback Verification: موفق یا ناموفق)
+ * - در بازگشت موفق (VERIFY_SUCCESS): تبدیل اتمیک رزرو ۳۰ دقیقه‌ای به فروش قطعی (کسر هم‌زمان از on_hand و reserved)، لغو Job صف BullMQ، ثبت سفارش PAID و ارسال خودکار پیامک خدماتی مرحله ۱
+ * - در بازگشت ناموفق (VERIFY_FAILED): حفظ قفل ۳۰ دقیقه‌ای سبد خرید تا مشتری بدون از دست دادن موجودی بتواند مجدداً با درگاه دیگر پرداخت کند
+ */
+export async function simulateShaparakGatewayCallback(params: {
+  transactionNumber: string;
+  outcome: 'VERIFY_SUCCESS' | 'VERIFY_FAILED';
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const cleanTxNum = normalizePersianDigits(params.transactionNumber).trim();
+
+    const [txRow] = await db
+      .select()
+      .from(paymentTransactions)
+      .where(eq(paymentTransactions.transactionNumber, cleanTxNum));
+
+    if (!txRow) {
+      throw new Error('تراکنش شاپرکی مورد نظر یافت نشد.');
+    }
+
+    if (txRow.status === 'VERIFIED_PAID') {
+      throw new Error('این تراکنش قبلاً با موفقیت تایید نهایی (Verify) شده است.');
+    }
+
+    if (params.outcome === 'VERIFY_FAILED') {
+      const [failedTx] = await db
+        .update(paymentTransactions)
+        .set({
+          status: 'FAILED_PRESERVED_LOCK',
+        })
+        .where(eq(paymentTransactions.id, txRow.id))
+        .returning();
+
+      await db.insert(auditLogs).values({
+        actorUid: params.actorUid,
+        actorRole: 'CUSTOMER',
+        action: 'SHAPARAK_CALLBACK_FAILED_RESERVATION_LOCK_PRESERVED',
+        entityType: 'PAYMENT_TRANSACTION',
+        entityId: txRow.transactionNumber,
+        diffJson: {
+          gatewayCode: txRow.gatewayCode,
+          cartSessionKey: txRow.cartSessionKey,
+          lockPreserved30Min: true,
+        },
+        ipAddress: params.ipAddress,
+      });
+
+      return {
+        transaction: failedTx,
+        smsLog: null,
+        messageFa: `بازگشت ناموفق بانکی شبیه‌سازی شد؛ طبق معماری فصل ۶، قفل ۳۰ دقیقه‌ای رزرو موجودی سبد (${txRow.cartSessionKey}) حفظ گردید تا مشتری بدون از دست رفتن کالا مجدداً پرداخت را تکرار کند.`,
+      };
+    }
+
+    // بازگشت موفق از شاپرک (VERIFY_SUCCESS) — تراکنش اتمیک کسر قطعی موجودی، لغو Job صف BullMQ و ارسال پیامک مرحله ۱
+    const shaparakRefId = `${crypto.randomInt(100000000000, 999999999999)}`;
+
+    const txSuccessResult = await db.transaction(async (dbTx) => {
+      const [session] = await dbTx
+        .select()
+        .from(cartSessions)
+        .where(eq(cartSessions.sessionKey, txRow.cartSessionKey));
+
+      let convertedUnits = 0;
+
+      if (session) {
+        const items = await dbTx
+          .select()
+          .from(cartItems)
+          .where(eq(cartItems.cartSessionId, session.id));
+
+        for (const item of items) {
+          const lockedStocks = await dbTx.execute(
+            sql`SELECT id, on_hand, reserved FROM inventory_stocks WHERE variant_id = ${item.variantId} AND warehouse_id = ${item.warehouseId} FOR UPDATE`
+          );
+          const stockRow = lockedStocks.rows[0] as
+            | { id: number; on_hand: number; reserved: number }
+            | undefined;
+
+          if (stockRow) {
+            const deductQty = item.quantity;
+            const nextOnHand = Math.max(0, Number(stockRow.on_hand) - deductQty);
+            const nextReserved =
+              item.reservationState === 'IS_RESERVED'
+                ? Math.max(0, Number(stockRow.reserved) - deductQty)
+                : Number(stockRow.reserved);
+
+            await dbTx
+              .update(inventoryStocks)
+              .set({
+                onHand: nextOnHand,
+                reserved: nextReserved,
+                updatedAt: new Date(),
+              })
+              .where(eq(inventoryStocks.id, Number(stockRow.id)));
+
+            convertedUnits += deductQty;
+          }
+        }
+
+        await dbTx
+          .update(cartSessions)
+          .set({
+            status: 'CHECKED_OUT',
+            reservedUntil: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(cartSessions.id, session.id));
+
+        await dbTx
+          .update(bullmqReservationJobs)
+          .set({
+            status: 'CANCELLED_ON_MERGE_OR_CHECKOUT',
+            processedAt: new Date(),
+            resultSummaryFa: `پرداخت شاپرک (${shaparakRefId}) تایید شد؛ رزرو ۳۰ دقیقه‌ای به فروش قطعی تبدیل و Job آزادسازی لغو گردید.`,
+          })
+          .where(
+            and(
+              eq(bullmqReservationJobs.cartSessionId, session.id),
+              eq(bullmqReservationJobs.status, 'WAITING_DELAY')
+            )
+          );
+      }
+
+      const [verifiedTx] = await dbTx
+        .update(paymentTransactions)
+        .set({
+          status: 'VERIFIED_PAID',
+          shaparakRefId,
+          verifiedAt: new Date(),
+        })
+        .where(eq(paymentTransactions.id, txRow.id))
+        .returning();
+
+      const [defaultVendor] = await dbTx.select().from(vendors).limit(1);
+      const [defaultWarehouse] = await dbTx.select().from(warehouses).limit(1);
+
+      // ثبت سفارش نهایی در جدول orders
+      await dbTx
+        .insert(orders)
+        .values({
+          orderNumber: txRow.orderNumber,
+          userId: session?.userId ?? null,
+          vendorId: defaultVendor?.id ?? 1,
+          warehouseId: defaultWarehouse?.id ?? 1,
+          shippingCarrier: txRow.shippingCarrier,
+          totalAmountToman: txRow.totalGatewayPayableToman,
+          status: 'PAID',
+          reservedUntil: null,
+        })
+        .onConflictDoUpdate({
+          target: orders.orderNumber,
+          set: {
+            status: 'PAID',
+            shippingCarrier: txRow.shippingCarrier,
+            totalAmountToman: txRow.totalGatewayPayableToman,
+          },
+        });
+
+      const carrierTitleMap: Record<string, string> = {
+        POST: 'پست پیشتاز سراسری',
+        TIPAX: 'تیپاکس اکسپرس',
+        MASHHAD_COURIER: 'پیک موتوری سریع شهری مشهد',
+      };
+      const carrierFa =
+        carrierTitleMap[txRow.shippingCarrier] || txRow.shippingCarrier;
+      const patternCode = `LOOKUP_CH6_STAGE1_${txRow.shippingCarrier}`;
+      const smsBodyFa = `فولاد و قله: پرداخت سفارش ${txRow.orderNumber} با کد مرجع شاپرک ${shaparakRefId} تایید شد. مرسوله شما در حال بسته‌بندی و تحویل به «${carrierFa}» (مقصد: ${txRow.destinationCityFa}) است.`;
+
+      const [stage1Sms] = await dbTx
+        .insert(shipmentSmsLogs)
+        .values({
+          orderNumber: txRow.orderNumber,
+          recipientPhone: txRow.customerPhone,
+          shippingCarrier: txRow.shippingCarrier,
+          stage: 'STAGE_1_PREPARING',
+          patternCode,
+          messageBodyFa: smsBodyFa,
+        })
+        .returning();
+
+      return {
+        verifiedTx,
+        stage1Sms,
+        convertedUnits,
+      };
+    });
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'CUSTOMER',
+      action: 'SHAPARAK_CALLBACK_VERIFIED_STOCK_COMMITTED_STAGE1_SMS',
+      entityType: 'PAYMENT_TRANSACTION',
+      entityId: txRow.transactionNumber,
+      diffJson: {
+        orderNumber: txRow.orderNumber,
+        shaparakRefId,
+        convertedUnits: txSuccessResult.convertedUnits,
+        stage1SmsPattern: txSuccessResult.stage1Sms.patternCode,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      transaction: txSuccessResult.verifiedTx,
+      smsLog: txSuccessResult.stage1Sms,
+      messageFa: `تاییدیه شاپرک (RefID: ${shaparakRefId}) ثبت شد؛ ${txSuccessResult.convertedUnits} واحد رزرو ۳۰ دقیقه‌ای به فروش قطعی تبدیل گردید، Job صف BullMQ لغو شد و پیامک خدماتی مرحله ۱ (${txSuccessResult.stage1Sms.patternCode}) ارسال گردید.`,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در پردازش بازگشت از درگاه پرداخت شاپرکی.', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * فصل ۶ — موتور ارسال پیامک خدماتی ۳ مرحله‌ای (Lookup) به تفکیک حامل (پست، تیپاکس، پیک مشهد) + کد امنیتی ۴ رقمی تحویل و پیامک اضطراری
+ */
+export async function triggerThreeStageShipmentSms(params: {
+  orderNumber: string;
+  recipientPhoneRaw: string;
+  shippingCarrier: 'POST' | 'TIPAX' | 'MASHHAD_COURIER';
+  stage:
+    | 'STAGE_1_PREPARING'
+    | 'STAGE_2_DISPATCHED'
+    | 'STAGE_3_DELIVERED_REVIEW'
+    | 'EMERGENCY_DELIVERY_ALERT';
+  customTrackingCode?: string;
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const mobileCheck = validateIranianMobile(params.recipientPhoneRaw);
+    if (!mobileCheck.valid) {
+      throw new Error(mobileCheck.reasonFa);
+    }
+
+    const cleanOrderNum =
+      normalizePersianDigits(params.orderNumber).trim() || 'ORD-1404-1001';
+
+    let patternCode = '';
+    let trackingCode: string | null = null;
+    let trackingUrl: string | null = null;
+    let deliveryPinCode: string | null = null;
+    let reviewInviteScheduledFor: Date | null = null;
+    let messageBodyFa = '';
+
+    const carrierFaMap = {
+      POST: 'پست پیشتاز جمهوری اسلامی ایران',
+      TIPAX: 'تیپاکس اکسپرس',
+      MASHHAD_COURIER: 'پیک موتوری سریع شهری مشهد',
+    };
+    const carrierFa = carrierFaMap[params.shippingCarrier];
+
+    if (params.stage === 'STAGE_1_PREPARING') {
+      patternCode = `LOOKUP_CH6_STAGE1_${params.shippingCarrier}`;
+      const handoffWindow =
+        params.shippingCarrier === 'MASHHAD_COURIER'
+          ? 'تحویل فوری ۲ تا ۳ ساعته در مشهد'
+          : 'تحویل به واحد لجستیک تا ساعت ۱۶ امروز';
+      messageBodyFa = `فولاد و قله [مرحله ۱ — ثبت و آماده‌سازی]: سفارش ${cleanOrderNum} تایید شد و در انبار مرکزی در حال بسته‌بندی جهت ارسال با «${carrierFa}» (${handoffWindow}) می‌باشد.`;
+    } else if (params.stage === 'STAGE_2_DISPATCHED') {
+      patternCode = `LOOKUP_CH6_STAGE2_${params.shippingCarrier}_PIN`;
+      const randTrack = crypto.randomInt(1000000, 9999999);
+      deliveryPinCode = `${crypto.randomInt(1000, 9999)}`;
+
+      if (params.shippingCarrier === 'POST') {
+        trackingCode =
+          params.customTrackingCode?.trim() || `2981404000${randTrack}`;
+        trackingUrl = `https://tracking.post.ir/?id=${trackingCode}`;
+      } else if (params.shippingCarrier === 'TIPAX') {
+        trackingCode =
+          params.customTrackingCode?.trim() || `TPX-1404-${randTrack}`;
+        trackingUrl = `https://tipaxco.com/tracking?id=${trackingCode}`;
+      } else {
+        trackingCode =
+          params.customTrackingCode?.trim() || `MSH-BIKE-${randTrack}`;
+        trackingUrl = `https://foolad-gholleh.ir/courier/mashhad/${trackingCode}`;
+      }
+
+      messageBodyFa = `فولاد و قله [مرحله ۲ — تحویل به حامل و کد رهگیری]: سفارش ${cleanOrderNum} تحویل «${carrierFa}» گردید. کد رهگیری: ${trackingCode} | لینک رهگیری: ${trackingUrl} | کد امنیتی ۴ رقمی تحویل مرسوله: ${deliveryPinCode}`;
+    } else if (params.stage === 'STAGE_3_DELIVERED_REVIEW') {
+      patternCode = `LOOKUP_CH6_STAGE3_${params.shippingCarrier}_REVIEW48H`;
+      reviewInviteScheduledFor = new Date(Date.now() + 36 * 60 * 60 * 1000);
+      trackingCode = params.customTrackingCode?.trim() || null;
+      messageBodyFa = `فولاد و قله [مرحله ۳ — تحویل موفق و دعوت به ثبت نظر]: مرسوله ${cleanOrderNum} با موفقیت تحویل شد. لینک اختصاصی ثبت نظر و امتیاز فنی کالا (زمان‌بندی خودکار ۳۶ ساعته): https://foolad-gholleh.ir/reviews/${cleanOrderNum}`;
+
+      await db
+        .update(orders)
+        .set({ status: 'DELIVERED' })
+        .where(eq(orders.orderNumber, cleanOrderNum));
+    } else {
+      patternCode = `LOOKUP_CH6_EMERGENCY_${params.shippingCarrier}`;
+      trackingCode = params.customTrackingCode?.trim() || null;
+      messageBodyFa = `فولاد و قله [هشدار اضطراری تحویل مرسوله]: مامور «${carrierFa}» جهت تحویل سفارش ${cleanOrderNum} در محل حاضر شد اما به علت عدم حضور گیرنده یا نقص پلاک، تحویل انجام نشد. لطفاً ظرف ۴ ساعت جهت هماهنگی مجدد و جلوگیری از برگشت مرسوله اقدام فرمایید.`;
+    }
+
+    const [createdLog] = await db
+      .insert(shipmentSmsLogs)
+      .values({
+        orderNumber: cleanOrderNum,
+        recipientPhone: mobileCheck.normalized,
+        shippingCarrier: params.shippingCarrier,
+        stage: params.stage,
+        patternCode,
+        trackingCode,
+        trackingUrl,
+        deliveryPinCode,
+        reviewInviteScheduledFor,
+        messageBodyFa,
+      })
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'SUPER_ADMIN',
+      action: `SHIPMENT_SMS_DISPATCHED_${params.stage}`,
+      entityType: 'SHIPMENT_SMS_LOG',
+      entityId: `${cleanOrderNum}-${params.stage}`,
+      diffJson: {
+        recipientPhone: mobileCheck.normalized,
+        shippingCarrier: params.shippingCarrier,
+        patternCode,
+        trackingCode,
+        deliveryPinCode,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      smsLog: createdLog,
+      messageFa: `پیامک خدماتی (${patternCode}) برای سفارش ${cleanOrderNum} به شماره ${mobileCheck.normalized} با موفقیت ارسال و در لاگ پیامکی ثبت شد.`,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در ارسال پیامک خدماتی ۳ مرحله‌ای مرسوله.', {
+      cause: error,
+    });
+  }
+}
+
 
 

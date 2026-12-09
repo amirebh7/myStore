@@ -371,6 +371,78 @@ export const bullmqReservationJobs = pgTable('bullmq_reservation_jobs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// ۲۱. جدول تنظیمات محاسبه‌گر ارسال پست، تیپاکس، درصد حاشیه، ارسال رایگان و پیک شهری مشهد (Shipping Configs - فصل ۶)
+export const shippingConfigs = pgTable('shipping_configs', {
+  id: serial('id').primaryKey(),
+  configKey: text('config_key').notNull().unique(), // DEFAULT_LOGISTICS_POLICY
+  marginPercent: integer('margin_percent').default(15).notNull(), // درصد حاشیه اضافه ادمین روی تعرفه پست/تیپاکس
+  freeShippingThresholdToman: integer('free_shipping_threshold_toman')
+    .default(18000000)
+    .notNull(),
+  postBaseToman: integer('post_base_toman').default(85000).notNull(),
+  postPerKgToman: integer('post_per_kg_toman').default(24000).notNull(),
+  tipaxBaseToman: integer('tipax_base_toman').default(135000).notNull(),
+  tipaxPerKgToman: integer('tipax_per_kg_toman').default(32000).notNull(),
+  mashhadCourierBaseToman: integer('mashhad_courier_base_toman')
+    .default(75000)
+    .notNull(),
+  mashhadCourierPerKgToman: integer('mashhad_courier_per_kg_toman')
+    .default(12000)
+    .notNull(),
+  mashhadCourierEnabled: boolean('mashhad_courier_enabled')
+    .default(true)
+    .notNull(),
+  updatedByUid: text('updated_by_uid').default('SYSTEM_BOOTSTRAP').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۲۲. جدول تراکنش‌های درگاه پرداخت شاپرکی و شبیه‌ساز Callback بانکی (Payment Transactions - فصل ۶)
+export const paymentTransactions = pgTable('payment_transactions', {
+  id: serial('id').primaryKey(),
+  transactionNumber: text('transaction_number').notNull().unique(), // e.g., SHP-1404-701
+  orderNumber: text('order_number').notNull(),
+  cartSessionKey: text('cart_session_key').notNull(),
+  gatewayCode: text('gateway_code').notNull(), // BEHPARDAKHT_MELLAT | SAMAN_SEP | ZARINPAL
+  authorityToken: text('authority_token').notNull().unique(),
+  shaparakRefId: text('shaparak_ref_id'),
+  destinationCityFa: text('destination_city_fa').notNull(), // مشهد | تهران | اصفهان | ...
+  shippingCarrier: text('shipping_carrier').notNull(), // POST | TIPAX | MASHHAD_COURIER
+  chargeableWeightGrams: integer('chargeable_weight_grams')
+    .default(1000)
+    .notNull(),
+  baseCarrierToman: integer('base_carrier_toman').default(0).notNull(),
+  marginPercentApplied: integer('margin_percent_applied').default(15).notNull(),
+  marginAmountToman: integer('margin_amount_toman').default(0).notNull(),
+  isFreeShippingApplied: boolean('is_free_shipping_applied')
+    .default(false)
+    .notNull(),
+  shippingCostToman: integer('shipping_cost_toman').default(0).notNull(),
+  cartPayableToman: integer('cart_payable_toman').default(0).notNull(),
+  totalGatewayPayableToman: integer('total_gateway_payable_toman')
+    .default(0)
+    .notNull(),
+  customerPhone: text('customer_phone').notNull(),
+  status: text('status').default('PENDING_GATEWAY').notNull(), // PENDING_GATEWAY | VERIFIED_SUCCESS | FAILED_PRESERVED_LOCK
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  verifiedAt: timestamp('verified_at'),
+});
+
+// ۲۳. جدول پیامک‌های خدماتی ۳ مرحله‌ای ارسال (پست / تیپاکس / پیک مشهد) + کد امنیتی و پیامک اضطراری (Shipment SMS Logs - فصل ۶)
+export const shipmentSmsLogs = pgTable('shipment_sms_logs', {
+  id: serial('id').primaryKey(),
+  orderNumber: text('order_number').notNull(),
+  recipientPhone: text('recipient_phone').notNull(),
+  shippingCarrier: text('shipping_carrier').notNull(), // POST | TIPAX | MASHHAD_COURIER
+  stage: text('stage').notNull(), // STAGE_1_PREPARING | STAGE_2_DISPATCHED | STAGE_3_DELIVERED_REVIEW | EMERGENCY_DELIVERY_ALERT
+  patternCode: text('pattern_code').notNull(),
+  trackingCode: text('tracking_code'),
+  trackingUrl: text('tracking_url'),
+  deliveryPinCode: text('delivery_pin_code'), // کد تحویل امنیتی ۴ رقمی برای مرسولات باارزش
+  reviewInviteScheduledFor: timestamp('review_invite_scheduled_for'), // زمان‌بندی ۲۴ تا ۴۸ ساعت بعد برای لینک ثبت نظر محصول
+  messageBodyFa: text('message_body_fa').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 // روابط جداول (Relations)
 export const vendorsRelations = relations(vendors, ({ many }) => ({
   products: many(products),
