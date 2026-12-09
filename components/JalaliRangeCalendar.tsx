@@ -42,7 +42,9 @@ export default function JalaliRangeCalendar({
   range,
   onChange,
 }: JalaliRangeCalendarProps) {
-  const [viewMonth, setViewMonth] = useState<Date>(() => startOfMonth(new Date()));
+  const [viewMonth, setViewMonth] = useState<Date>(() =>
+    startOfMonth(range.to)
+  );
   const [pendingStart, setPendingStart] = useState<Date | null>(null);
 
   const monthTitleFa = useMemo(() => {
@@ -223,7 +225,7 @@ export default function JalaliRangeCalendar({
           const dayNum = Number(format(cellDate, 'd'));
           const isStart = isSameDay(cellDate, range.from);
           const isEnd = isSameDay(cellDate, range.to);
-          const isToday = isSameDay(cellDate, new Date());
+          const isToday = isSameDay(cellDate, range.to);
           const inRange = isWithinInterval(cellDate, {
             start: startOfDay(range.from),
             end: endOfDay(range.to),
@@ -254,7 +256,10 @@ export default function JalaliRangeCalendar({
       {/* Selected Range Readout */}
       <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-600">
         <span>بازه انتخابی:</span>
-        <span className="font-mono font-semibold text-slate-900">
+        <span
+          className="font-mono font-semibold text-slate-900"
+          suppressHydrationWarning
+        >
           {formatJalaliDate(range.from)} ← {formatJalaliDate(range.to)}
         </span>
       </div>

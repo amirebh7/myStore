@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useMemo, useCallback } from 'react';
-import { endOfDay, startOfDay, subDays } from 'date-fns-jalali';
 import {
   BarChart3,
   Printer,
@@ -136,11 +135,15 @@ export default function ChapterEightAdminPanelHub({
     snapshot.users?.[0]?.uid || 'STAFF-SUPER-01'
   );
 
-  // Tab 1: Jalali Range State (default last 30 days)
+  // Tab 1: Jalali Range State (default last 30 days, timezone-invariant for SSR/client hydration parity)
   const [jalaliRange, setJalaliRange] = useState<JalaliDateRange>(() => {
     const now = new Date();
-    const from = startOfDay(subDays(now, 29));
-    const to = endOfDay(now);
+    const from = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29, 12, 0, 0)
+    );
+    const to = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 20, 29, 59, 999)
+    );
     return {
       from,
       to,

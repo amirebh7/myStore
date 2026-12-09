@@ -1,0 +1,290 @@
+import crypto from 'crypto';
+import fs from 'fs/promises';
+import path from 'path';
+
+declare global {
+  var _fgBackupMasterKey: Buffer | undefined;
+  var _fgBackupTicketSecret: string | undefined;
+}
+
+const AES_ALGORITHM = 'aes-256-gcm';
+const IV_BYTES = 12;
+const SAFE_BACKUP_FILENAME_RE = /^[A-Za-z0-9._-]+\.fgbak\.enc$/;
+
+function getBackupEncryptionKey(): Buffer {
+  const configured = process.env.BACKUP_ENCRYPTION_KEY?.trim();
+  if (configured && configured.length >= 16) {
+    return crypto.createHash('sha256').update(configured, 'utf-8').digest();
+  }
+  if (!global._fgBackupMasterKey) {
+    global._fgBackupMasterKey = crypto.randomBytes(32);
+  }
+  return global._fgBackupMasterKey;
+}
+
+function getBackupTicketSigningSecret(): string {
+  const configured =
+    process.env.BFF_SESSION_SECRET?.trim() ||
+    process.env.BACKUP_ENCRYPTION_KEY?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (!global._fgBackupTicketSecret) {
+    global._fgBackupTicketSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return global._fgBackupTicketSecret;
+}
+
+export function getConfinedBackupBaseDir(): string {
+  return path.resolve(
+    process.env.BACKUP_STORAGE_PATH || '/tmp/foolad_gholleh_backups'
+  );
+}
+
+/**
+ * قرنطینه کامل مسیر فایل بکاپ برای جلوگیری قطعی از Path Traversal
+ */
+export function resolveConfinedBackupFilePath(relativeFileName: string): string {
+  const cleanName = relativeFileName.trim();
+  if (
+    !SAFE_BACKUP_FILENAME_RE.test(cleanName) ||
+    cleanName.includes('..') ||
+    cleanName.includes('/') ||
+    cleanName.includes('\\')
+  ) {
+    throw new Error('نام فایل بکاپ نامعتبر یا خارج از الگوی مجاز است.');
+  }
+
+  const baseDir = getConfinedBackupBaseDir();
+  const resolvedPath = path.resolve(baseDir, cleanName);
+
+  if (!resolvedPath.startsWith(baseDir + path.sep)) {
+    throw new Error('دسترسی به مسیر خارج از دایرکتوری قرنطینه‌شده بکاپ مسدود شد.');
+  }
+
+  return resolvedPath;
+}
+
+export interface EncryptedBackupArtifact {
+  relativeFileName: string;
+  encryptionAlgorithm: 'AES-256-GCM';
+  ivHex: string;
+  authTagHex: string;
+  sha256Checksum: string;
+  sizeBytes: number;
+  envelopeBuffer: Buffer;
+}
+
+/**
+ * رمزنگاری اتمیک فایل بکاپ با AES-256-GCM + محاسبه SHA-256 روی فایل نهایی و ذخیره قرنطینه‌شده روی دیسک
+ */
+export async function encryptAndStoreBackupPayload(params: {
+  backupCode: string;
+  payloadObject: Record<string, unknown>;
+}): Promise<EncryptedBackupArtifact> {
+  const safeCode = params.backupCode.replace(/[^A-Za-z0-9_-]/g, '');
+  if (!safeCode) {
+    throw new Error('کد نسخه پشتیبان نامعتبر است.');
+  }
+
+  const key = getBackupEncryptionKey();
+  const iv = crypto.randomBytes(IV_BYTES);
+  const plaintext = Buffer.from(JSON.stringify(params.payloadObject, null, 2), 'utf-8');
+
+  const cipher = crypto.createCipheriv(AES_ALGORITHM, key, iv);
+  const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+
+  // ساختار فایل امن رمزنگاری‌شده با هدر متادیتا و بدنه Ciphertext
+  const envelope = {
+    format: 'FOOLAD_GHOLLEH_ENCRYPTED_BACKUP_V1',
+    backupCode: safeCode,
+    algorithm: AES_ALGORITHM.toUpperCase(),
+    createdAt: new Date().toISOString(),
+    ivHex: iv.toString('hex'),
+    authTagHex: authTag.toString('hex'),
+    ciphertextBase64: ciphertext.toString('base64'),
+  };
+
+  const envelopeBuffer = Buffer.from(JSON.stringify(envelope), 'utf-8');
+  const sha256Checksum = crypto
+    .createHash('sha256')
+    .update(envelopeBuffer)
+    .digest('hex');
+
+  const relativeFileName = `${safeCode}.fgbak.enc`;
+  const baseDir = getConfinedBackupBaseDir();
+  await fs.mkdir(baseDir, { recursive: true });
+  const targetPath = resolveConfinedBackupFilePath(relativeFileName);
+  await fs.writeFile(targetPath, envelopeBuffer, { mode: 0o600 });
+
+  return {
+    relativeFileName,
+    encryptionAlgorithm: 'AES-256-GCM',
+    ivHex: iv.toString('hex'),
+    authTagHex: authTag.toString('hex'),
+    sha256Checksum,
+    sizeBytes: envelopeBuffer.byteLength,
+    envelopeBuffer,
+  };
+}
+
+/**
+ * خواندن و راستی‌آزمایی فایل رمزنگاری‌شده بکاپ از دیسک (بررسی SHA-256 + احراز اصالت GCM Auth Tag)
+ */
+export async function readAndVerifyEncryptedBackupFile(params: {
+  relativeFileName: string;
+  expectedSha256: string;
+  expectedIvHex: string;
+  expectedAuthTagHex: string;
+}): Promise<{
+  ok: boolean;
+  buffer: Buffer;
+  actualSha256: string;
+  authTagVerified: boolean;
+  decryptedSummaryBytes: number;
+}> {
+  const targetPath = resolveConfinedBackupFilePath(params.relativeFileName);
+  const buffer = await fs.readFile(targetPath);
+
+  const actualSha256 = crypto.createHash('sha256').update(buffer).digest('hex');
+  const expectedBuf = Buffer.from(params.expectedSha256, 'utf-8');
+  const actualBuf = Buffer.from(actualSha256, 'utf-8');
+  const checksumMatched =
+    expectedBuf.length === actualBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+  if (!checksumMatched) {
+    return {
+      ok: false,
+      buffer,
+      actualSha256,
+      authTagVerified: false,
+      decryptedSummaryBytes: 0,
+    };
+  }
+
+  let authTagVerified = false;
+  let decryptedSummaryBytes = 0;
+
+  try {
+    const parsed = JSON.parse(buffer.toString('utf-8')) as {
+      ivHex?: string;
+      authTagHex?: string;
+      ciphertextBase64?: string;
+    };
+
+    if (
+      parsed.ivHex === params.expectedIvHex &&
+      parsed.authTagHex === params.expectedAuthTagHex &&
+      typeof parsed.ciphertextBase64 === 'string'
+    ) {
+      const key = getBackupEncryptionKey();
+      const iv = Buffer.from(parsed.ivHex, 'hex');
+      const authTag = Buffer.from(parsed.authTagHex, 'hex');
+      const ciphertext = Buffer.from(parsed.ciphertextBase64, 'base64');
+
+      const decipher = crypto.createDecipheriv(AES_ALGORITHM, key, iv);
+      decipher.setAuthTag(authTag);
+      const decrypted = Buffer.concat([
+        decipher.update(ciphertext),
+        decipher.final(),
+      ]);
+      authTagVerified = true;
+      decryptedSummaryBytes = decrypted.byteLength;
+    }
+  } catch {
+    authTagVerified = false;
+  }
+
+  return {
+    ok: checksumMatched && authTagVerified,
+    buffer,
+    actualSha256,
+    authTagVerified,
+    decryptedSummaryBytes,
+  };
+}
+
+/**
+ * صدور و بررسی بلیت کوتاه‌مدت دانلود بکاپ با امضای HMAC-SHA256 (مختص Super Admin)
+ */
+export function signBackupDownloadTicket(params: {
+  backupId: number;
+  actorUid: string;
+  ttlSeconds?: number;
+}): { ticket: string; expiresAtIso: string } {
+  const ttl = Math.min(Math.max(params.ttlSeconds ?? 90, 15), 300);
+  const expMs = Date.now() + ttl * 1000;
+  const payload = Buffer.from(
+    JSON.stringify({
+      bid: params.backupId,
+      uid: params.actorUid,
+      role: 'SUPER_ADMIN',
+      exp: expMs,
+      nonce: crypto.randomBytes(8).toString('hex'),
+    }),
+    'utf-8'
+  ).toString('base64url');
+
+  const sig = crypto
+    .createHmac('sha256', getBackupTicketSigningSecret())
+    .update(payload)
+    .digest('base64url');
+
+  return {
+    ticket: `${payload}.${sig}`,
+    expiresAtIso: new Date(expMs).toISOString(),
+  };
+}
+
+export function verifyBackupDownloadTicket(
+  rawTicket: string | null | undefined,
+  expectedBackupId: number
+): { valid: boolean; actorUid?: string; reasonFa?: string } {
+  if (!rawTicket || !rawTicket.includes('.')) {
+    return { valid: false, reasonFa: 'توکن امنیتی دانلود بکاپ ارسال نشده است.' };
+  }
+
+  const parts = rawTicket.split('.');
+  if (parts.length !== 2) {
+    return { valid: false, reasonFa: 'ساختار توکن امنیتی دانلود نامعتبر است.' };
+  }
+
+  const [payload, providedSig] = parts;
+  const expectedSig = crypto
+    .createHmac('sha256', getBackupTicketSigningSecret())
+    .update(payload)
+    .digest('base64url');
+
+  const a = Buffer.from(providedSig, 'utf-8');
+  const b = Buffer.from(expectedSig, 'utf-8');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { valid: false, reasonFa: 'امضای دیجیتال توکن دانلود بکاپ نامعتبر است.' };
+  }
+
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(payload, 'base64url').toString('utf-8')
+    ) as {
+      bid?: number;
+      uid?: string;
+      role?: string;
+      exp?: number;
+    };
+
+    if (decoded.role !== 'SUPER_ADMIN' || !decoded.uid) {
+      return { valid: false, reasonFa: 'این توکن فاقد سطح دسترسی مدیرکل (Super Admin) است.' };
+    }
+    if (decoded.bid !== expectedBackupId) {
+      return { valid: false, reasonFa: 'توکن دانلود متعلق به این شناسه بکاپ نیست.' };
+    }
+    if (typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
+      return { valid: false, reasonFa: 'مهلت اعتبار لینک دانلود بکاپ به پایان رسیده است؛ مجدداً اقدام کنید.' };
+    }
+
+    return { valid: true, actorUid: decoded.uid };
+  } catch {
+    return { valid: false, reasonFa: 'خوانش محتوای توکن دانلود ناموفق بود.' };
+  }
+}

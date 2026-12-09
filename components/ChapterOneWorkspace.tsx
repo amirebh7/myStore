@@ -70,6 +70,12 @@ import {
   A5ShippingLabelSheet,
   resolvePrintCssFont,
 } from './ChapterEightPrintSheets.tsx';
+import ChapterTenLaunchOpsHub, {
+  type ChapterTenVariantOption,
+} from './ChapterTenLaunchOpsHub.tsx';
+import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
+import FloatingSupportWidget from './FloatingSupportWidget.tsx';
+import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -654,10 +660,15 @@ const ROADMAP_CHAPTERS = [
 
 export default function ChapterOneWorkspace({
   initialSnapshot,
+  initialLaunchOps = null,
 }: {
   initialSnapshot: FoundationSnapshot;
+  initialLaunchOps?: ChapterTenLaunchSnapshot | null;
 }) {
   const [snapshot, setSnapshot] = useState<FoundationSnapshot>(initialSnapshot);
+  const [launchOps, setLaunchOps] = useState<ChapterTenLaunchSnapshot | null>(
+    initialLaunchOps
+  );
   const [loadingDb, setLoadingDb] = useState(false);
   const [actionMessage, setActionMessage] = useState<{
     type: 'success' | 'error';
@@ -665,6 +676,29 @@ export default function ChapterOneWorkspace({
   } | null>(null);
   const [activePrintPayload, setActivePrintPayload] =
     useState<ActivePrintPayload | null>(null);
+
+  const chapterTenVariantOptions = useMemo<ChapterTenVariantOption[]>(() => {
+    const productById = new Map(snapshot.products.map((p) => [p.id, p]));
+    const variantById = new Map(snapshot.variants.map((v) => [v.id, v]));
+    const warehouseById = new Map(snapshot.warehouses.map((w) => [w.id, w]));
+
+    return snapshot.stocks
+      .map((st) => {
+        const variant = variantById.get(st.variantId);
+        const warehouse = warehouseById.get(st.warehouseId);
+        if (!variant || !warehouse) return null;
+        const product = productById.get(variant.productId);
+        return {
+          id: variant.id,
+          sku: variant.sku,
+          productTitleFa: product?.titleFa || variant.sku,
+          warehouseId: warehouse.id,
+          warehouseNameFa: warehouse.nameFa,
+          sellable: Math.max(0, st.onHand - st.reserved),
+        };
+      })
+      .filter((item): item is ChapterTenVariantOption => item !== null);
+  }, [snapshot.products, snapshot.stocks, snapshot.variants, snapshot.warehouses]);
 
   const handleTriggerPrintJob = useCallback((payload: ActivePrintPayload) => {
     setActivePrintPayload(payload);
@@ -2283,7 +2317,7 @@ export default function ChapterOneWorkspace({
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                   <span>فصل ۱ تا ۸ تکمیل‌شده</span>
                   <span aria-hidden="true">·</span>
-                  <span className="tabular-nums font-mono">
+                  <span className="tabular-nums font-mono" suppressHydrationWarning>
                     تقویم شمسی: {formatJalaliDate(new Date())}
                   </span>
                   <span aria-hidden="true">·</span>
@@ -2833,6 +2867,16 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 10 HUB: Atomic Concurrency Test, AES-256-GCM Encrypted Backups, Enamad/Samandehi Trust Seals & SSR Legal Pages */}
+        <div id="launch-ops" className="scroll-mt-24">
+          <ChapterTenLaunchOpsHub
+            variantOptions={chapterTenVariantOptions}
+            initialLaunchOps={launchOps}
+            onLaunchOpsChange={setLaunchOps}
+            onActionMessage={setActionMessage}
+          />
+        </div>
 
         {/* CHAPTER 8 HUB: Persian Admin Panel, Jalali Range Calendar, Batch A5/A4 Print Designer & Excel/PDF Reports */}
         <ChapterEightAdminPanelHub
@@ -6078,23 +6122,13 @@ export default function ChapterOneWorkspace({
         </section>
       </main>
 
-      {/* Clean Minimal Footer */}
-      <footer className="border-t border-slate-200 bg-slate-50 py-8 px-6 lg:px-12 mt-16">
-        <div className="max-w-[1360px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
-          <div>
-            <span>
-              فولاد و قله — سامانه فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ
-            </span>
-            <span className="mx-2" aria-hidden="true">
-              ·
-            </span>
-            <span>فصل ۱ تا ۸ از نقشه راه ۱۸ فصلی</span>
-          </div>
-          <div className="font-mono tabular-nums">
-            تاریخ امروز: {formatJalaliDate(new Date())}
-          </div>
-        </div>
-      </footer>
+      {/* Storefront Trust Footer (Enamad, Samandehi, Legal SSR Links & Support Info) */}
+      <div className="mt-16">
+        <StorefrontTrustFooter settings={launchOps?.settings} />
+      </div>
+
+      {/* Floating Omnichannel Support Widget (Live Chat, WhatsApp, Telegram) */}
+      <FloatingSupportWidget settings={launchOps?.settings} />
     </div>
 
     {/* Dedicated Print-Only Batch A5 Labels / A4 Invoices / Sales PDF Report Sheet */}

@@ -726,5 +726,136 @@ export const adminReportExports = pgTable('admin_report_exports', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// ۲۹. جدول تنظیمات لانچ، نمادهای اعتماد (اینماد/شامد)، پشتیبانی آنلاین و سیاست بکاپ خودکار (فصل ۱۰)
+export const launchSiteSettings = pgTable('launch_site_settings', {
+  id: serial('id').primaryKey(),
+  configKey: text('config_key').notNull().unique(), // DEFAULT_LAUNCH_SETTINGS
+  storeBrandFa: text('store_brand_fa').notNull(),
+  supportPhone: text('support_phone').notNull(),
+  supportEmail: text('support_email').notNull(),
+  supportHoursFa: text('support_hours_fa').notNull(),
+  storeAddressFa: text('store_address_fa').notNull(),
+  storePostalCode: text('store_postal_code').notNull(),
+  enamadEnabled: boolean('enamad_enabled').default(true).notNull(),
+  enamadCode: text('enamad_code').notNull(),
+  enamadVerifyUrl: text('enamad_verify_url').notNull(),
+  enamadDomain: text('enamad_domain').notNull(),
+  samandehiEnabled: boolean('samandehi_enabled').default(true).notNull(),
+  samandehiCode: text('samandehi_code').notNull(),
+  samandehiVerifyUrl: text('samandehi_verify_url').notNull(),
+  samandehiDomain: text('samandehi_domain').notNull(),
+  liveChatEnabled: boolean('live_chat_enabled').default(true).notNull(),
+  liveChatGreetingFa: text('live_chat_greeting_fa').notNull(),
+  whatsappEnabled: boolean('whatsapp_enabled').default(true).notNull(),
+  whatsappNumber: text('whatsapp_number').notNull(),
+  telegramEnabled: boolean('telegram_enabled').default(true).notNull(),
+  telegramHandle: text('telegram_handle').notNull(),
+  backupAutoEnabled: boolean('backup_auto_enabled').default(true).notNull(),
+  backupCronLabelFa: text('backup_cron_label_fa').notNull(),
+  backupRetentionDays: integer('backup_retention_days').default(14).notNull(),
+  backupStorageTarget: text('backup_storage_target')
+    .default('LOCAL_ENCRYPTED_VOLUME')
+    .notNull(), // LOCAL_ENCRYPTED_VOLUME | S3_ENCRYPTED_ARCHIVE
+  updatedByUid: text('updated_by_uid').default('STAFF-SUPER-01').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۳۰. جدول صفحات قانونی و اطلاعاتی SSR (درباره ما، تماس با ما، قوانین، حریم خصوصی، رویه مرجوعی - فصل ۱۰)
+export const legalPages = pgTable('legal_pages', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(), // about | contact | terms | privacy | return-policy
+  titleFa: text('title_fa').notNull(),
+  subtitleFa: text('subtitle_fa').notNull(),
+  seoDescriptionFa: text('seo_description_fa').notNull(),
+  effectiveDateFa: text('effective_date_fa').notNull(),
+  sectionsJson: jsonb('sections_json')
+    .$type<
+      Array<{
+        headingFa: string;
+        bodyFa: string;
+        highlightsFa?: string[];
+      }>
+    >()
+    .default([])
+    .notNull(),
+  updatedByUid: text('updated_by_uid').default('STAFF-SUPER-01').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۳۱. جدول نسخه‌های پشتیبان رمزنگاری‌شده AES-256-GCM همراه با SHA-256 (فصل ۱۰)
+export const backupSnapshots = pgTable('backup_snapshots', {
+  id: serial('id').primaryKey(),
+  backupCode: text('backup_code').notNull().unique(), // e.g., BKP-1404-1001
+  storageTarget: text('storage_target')
+    .default('LOCAL_ENCRYPTED_VOLUME')
+    .notNull(),
+  encryptionAlgorithm: text('encryption_algorithm')
+    .default('AES-256-GCM')
+    .notNull(),
+  ivHex: text('iv_hex').notNull(),
+  authTagHex: text('auth_tag_hex').notNull(),
+  sha256Checksum: text('sha256_checksum').notNull(),
+  relativeFileName: text('relative_file_name').notNull(),
+  sizeBytes: integer('size_bytes').default(0).notNull(),
+  tableCountsJson: jsonb('table_counts_json')
+    .$type<Record<string, number>>()
+    .default({})
+    .notNull(),
+  triggerSource: text('trigger_source').default('MANUAL').notNull(), // MANUAL | SCHEDULED
+  status: text('status').default('VERIFIED').notNull(), // VERIFIED | FAILED
+  notesFa: text('notes_fa').notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  lastVerifiedAt: timestamp('last_verified_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۳۲. جدول سوابق تست هم‌زمانی اتمیک موجودی (SELECT FOR UPDATE Concurrency Tests - فصل ۱۰)
+export const concurrencyTestRuns = pgTable('concurrency_test_runs', {
+  id: serial('id').primaryKey(),
+  runCode: text('run_code').notNull().unique(), // e.g., LOAD-1404-901
+  variantId: integer('variant_id')
+    .references(() => productVariants.id)
+    .notNull(),
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
+    .notNull(),
+  sku: text('sku').notNull(),
+  warehouseNameFa: text('warehouse_name_fa').notNull(),
+  concurrentBuyers: integer('concurrent_buyers').default(10).notNull(),
+  initialSellable: integer('initial_sellable').default(0).notNull(),
+  grantedCount: integer('granted_count').default(0).notNull(),
+  rejectedCount: integer('rejected_count').default(0).notNull(),
+  oversellCount: integer('oversell_count').default(0).notNull(),
+  avgLatencyMs: integer('avg_latency_ms').default(0).notNull(),
+  peakLatencyMs: integer('peak_latency_ms').default(0).notNull(),
+  status: text('status').default('PASSED_ZERO_OVERSELL').notNull(),
+  traceSummaryJson: jsonb('trace_summary_json')
+    .$type<
+      Array<{
+        workerIndex: number;
+        outcome: 'GRANTED' | 'REJECTED_OUT_OF_STOCK';
+        durationMs: number;
+      }>
+    >()
+    .default([])
+    .notNull(),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۳۳. جدول پیام‌های پشتیبانی آنلاین و فرم تماس با ما (Support Inquiries - فصل ۱۰)
+export const supportInquiries = pgTable('support_inquiries', {
+  id: serial('id').primaryKey(),
+  ticketCode: text('ticket_code').notNull().unique(), // e.g., SUP-1404-401
+  customerNameFa: text('customer_name_fa').notNull(),
+  customerPhone: text('customer_phone').notNull(),
+  channel: text('channel').default('CONTACT_FORM').notNull(), // CONTACT_FORM | LIVE_CHAT_WIDGET | WHATSAPP_CALLBACK
+  subjectFa: text('subject_fa').notNull(),
+  messageFa: text('message_fa').notNull(),
+  status: text('status').default('OPEN').notNull(), // OPEN | IN_PROGRESS | RESOLVED
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+
 
 
