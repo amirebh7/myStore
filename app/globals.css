@@ -1,1 +1,23 @@
 @import "tailwindcss";
+
+@media print {
+  @page {
+    margin: 0;
+  }
+
+  body {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-batch-page {
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-batch-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

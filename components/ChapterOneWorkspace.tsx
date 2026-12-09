@@ -62,6 +62,14 @@ import {
 import ChapterFiveCartHub from './ChapterFiveCartHub.tsx';
 import ChapterSixLogisticsPaymentHub from './ChapterSixLogisticsPaymentHub.tsx';
 import ChapterSevenRmaWalletHub from './ChapterSevenRmaWalletHub.tsx';
+import ChapterEightAdminPanelHub, {
+  type ActivePrintPayload,
+} from './ChapterEightAdminPanelHub.tsx';
+import {
+  A4SalesInvoiceSheet,
+  A5ShippingLabelSheet,
+  resolvePrintCssFont,
+} from './ChapterEightPrintSheets.tsx';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -165,6 +173,19 @@ export interface FoundationSnapshot {
     trackingCode: string | null;
     totalAmountToman: number;
     reservedUntil: string | null;
+    recipientNameFa?: string | null;
+    recipientPhone?: string | null;
+    recipientCityFa?: string | null;
+    recipientAddressFa?: string | null;
+    recipientPostalCode?: string | null;
+    packageWeightGrams?: number | null;
+    itemsSummaryJson?: Array<{
+      sku: string;
+      titleFa: string;
+      qty: number;
+      unitPriceToman: number;
+      serialCode?: string | null;
+    }> | null;
     createdAt: string;
   }>;
   auditLogs: Array<{
@@ -469,6 +490,37 @@ export interface FoundationSnapshot {
     expiresAt: string;
   }>;
   apiIrLiveTokenConfigured?: boolean;
+  printTemplates?: Array<{
+    id: number;
+    templateKey: 'A5_SHIPPING_LABEL' | 'A4_SALES_INVOICE';
+    titleFa: string;
+    paperSize: string;
+    fontFamily: string;
+    baseFontSizePx: number;
+    headingFontSizePx: number;
+    marginMm: number;
+    storeTitleFa: string;
+    senderPhone: string;
+    senderAddressFa: string;
+    senderPostalCode: string;
+    showBarcode: boolean;
+    showSerialWarranty: boolean;
+    showOrderNote: boolean;
+    footerNoteFa: string;
+    updatedByUid: string;
+    updatedAt: string;
+  }>;
+  adminReportExports?: Array<{
+    id: number;
+    exportCode: string;
+    reportType: string;
+    exportFormat: string;
+    jalaliDateRangeFa: string;
+    recordCount: number;
+    actorUid: string;
+    summaryFa: string;
+    createdAt: string;
+  }>;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -526,7 +578,7 @@ const ROADMAP_CHAPTERS = [
     phase: 1,
     title: 'پنل مدیریت فارسی، تقویم شمسی، چاپ دسته‌ای لیبل A5 و گزارش‌های Excel/PDF',
     desc: 'چاپ فاکتور A4 و لیبل آدرس A5 با فونت قابل تغییر توسط مدیر و گزارش‌های فروش بازه‌ای، کالاهای رو به اتمام و بسته‌های روزانه.',
-    done: false,
+    done: true,
   },
   {
     ch: 9,
@@ -611,6 +663,17 @@ export default function ChapterOneWorkspace({
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [activePrintPayload, setActivePrintPayload] =
+    useState<ActivePrintPayload | null>(null);
+
+  const handleTriggerPrintJob = useCallback((payload: ActivePrintPayload) => {
+    setActivePrintPayload(payload);
+    setTimeout(() => {
+      if (typeof window !== 'undefined') {
+        window.print();
+      }
+    }, 120);
+  }, []);
 
   // Firebase Auth User & In-Memory Token
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -2115,7 +2178,8 @@ export default function ChapterOneWorkspace({
   }, [comparedProducts]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-white text-slate-900">
+    <>
+    <div className="min-h-screen flex flex-col bg-white text-slate-900 print:hidden">
       {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 lg:px-12 py-4 bg-white/95 backdrop-blur border-b border-slate-200">
         {/* Zone 1: Single text element wordmark */}
@@ -2135,22 +2199,22 @@ export default function ChapterOneWorkspace({
             ویترین فروشگاه
           </a>
           <a
-            href="#chapter-7-hub"
+            href="#chapter-8-hub"
             className="text-blue-600 font-semibold hover:text-blue-700 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۷: مرجوعی، کیف پول و api.ir
+            فصل ۸: پنل ادمین و چاپ A5/A4
+          </a>
+          <a
+            href="#chapter-7-hub"
+            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
+          >
+            فصل ۷: مرجوعی و کیف پول
           </a>
           <a
             href="#chapter-6-hub"
             className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
             فصل ۶: ارسال و شاپرک
-          </a>
-          <a
-            href="#chapter-5-hub"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            فصل ۵: سبد و قفل ۳۰ دقیقه
           </a>
           <a
             href="#roadmap"
@@ -2217,13 +2281,13 @@ export default function ChapterOneWorkspace({
             <div className="lg:col-span-7 flex flex-col justify-between p-8 lg:p-10 bg-slate-900 text-white rounded-2xl">
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                  <span>فصل ۱ تا ۷ تکمیل‌شده</span>
+                  <span>فصل ۱ تا ۸ تکمیل‌شده</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-mono">
                     تقویم شمسی: {formatJalaliDate(new Date())}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>مرجوعی ۵ مرحله‌ای RMA + کیف پول داخلی + احراز هویت api.ir</span>
+                  <span>پنل مدیریت فارسی + چاپ دسته‌ای A5/A4 + گزارش Excel/PDF</span>
                 </div>
 
                 <h1
@@ -2234,27 +2298,27 @@ export default function ChapterOneWorkspace({
                 </h1>
 
                 <p className="text-sm lg:text-base text-slate-300 leading-relaxed max-w-2xl">
-                  مجهز به چرخه ۵ مرحله‌ای مرجوعی کالا (RMA) با مهلت ۷۲ ساعته ثبت
-                  کد رهگیری پستی و کنترل RBAC، دفتر کل کیف پول داخلی (شارژ
-                  مرجوعی، خرید از کیف پول و برداشت بانکی) و استعلام مقطعی تطابق
-                  سه‌گانه کارت، کد ملی و موبایل در api.ir.
+                  مجهز به پنل ادمین فارسی با تقویم شمسی تعاملی، کارگاه چاپ
+                  دسته‌ای لیبل آدرس A5 و فاکتور فروش A4 با فونت قابل تغییر و
+                  ذخیره‌سازی در دیتابیس، مدیریت گروهی بسته‌های روزانه، هشدار
+                  کالاهای کم‌موجود و خروجی واقعی Excel و PDF.
                 </p>
               </div>
 
               <div className="pt-8 mt-8 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <a
-                    href="#chapter-7-hub"
+                    href="#chapter-8-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>ورود به مرکز فصل ۷ (مرجوعی RMA / کیف پول / api.ir)</span>
+                    <span>ورود به پنل ادمین فصل ۸ (تقویم شمسی / چاپ A5 و A4 / اکسل)</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href="#chapter-6-hub"
+                    href="#chapter-7-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-200 bg-slate-800 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>فصل ۶ (ارسال، پیک مشهد و شاپرک)</span>
+                    <span>فصل ۷ (مرجوعی RMA و کیف پول)</span>
                   </a>
                 </div>
 
@@ -2769,6 +2833,14 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 8 HUB: Persian Admin Panel, Jalali Range Calendar, Batch A5/A4 Print Designer & Excel/PDF Reports */}
+        <ChapterEightAdminPanelHub
+          snapshot={snapshot}
+          onSnapshotUpdate={setSnapshot}
+          onActionMessage={setActionMessage}
+          onTriggerPrintJob={handleTriggerPrintJob}
+        />
 
         {/* CHAPTER 7 HUB: 5-Stage RMA Workflow, Internal Wallet Ledger & Just-in-Time api.ir KYC */}
         <ChapterSevenRmaWalletHub
@@ -5910,16 +5982,16 @@ export default function ChapterOneWorkspace({
                 <span className="mx-1.5" aria-hidden="true">
                   ·
                 </span>
-                <span>فصل ۱ تا ۷ تکمیل‌شده</span>
+                <span>فصل ۱ تا ۸ تکمیل‌شده</span>
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
                 ۰۵. نقشه راه فازبندی‌شده ۱۸ فصلی پروژه
               </h2>
               <p className="text-sm text-slate-600 max-w-3xl">
-                فصل‌های ۱ تا ۷ به‌طور کامل روی دیتابیس PostgreSQL پیاده‌سازی و
-                تست شده‌اند. در گام بعدی آماده ورود به فصل هشتم (پنل ادمین فارسی،
-                تقویم شمسی، چاپ دسته‌ای لیبل A5 و فاکتور A4 و گزارش‌های
-                Excel/PDF) هستیم.
+                فصل‌های ۱ تا ۸ به‌طور کامل روی دیتابیس PostgreSQL پیاده‌سازی و
+                تست شده‌اند. در گام بعدی آماده ورود به فصل نهم (فرانت‌اند
+                Mobile-First، نظرات چندمعیاره و پرسش‌وپاسخ، وبلاگ سئومحور،
+                JSON-LD و اتصال به ترب و ایمالز) هستیم.
               </p>
             </div>
 
@@ -6016,7 +6088,7 @@ export default function ChapterOneWorkspace({
             <span className="mx-2" aria-hidden="true">
               ·
             </span>
-            <span>فصل ۱ تا ۷ از نقشه راه ۱۸ فصلی</span>
+            <span>فصل ۱ تا ۸ از نقشه راه ۱۸ فصلی</span>
           </div>
           <div className="font-mono tabular-nums">
             تاریخ امروز: {formatJalaliDate(new Date())}
@@ -6024,5 +6096,124 @@ export default function ChapterOneWorkspace({
         </div>
       </footer>
     </div>
+
+    {/* Dedicated Print-Only Batch A5 Labels / A4 Invoices / Sales PDF Report Sheet */}
+    {activePrintPayload && (
+      <div className="hidden print:block bg-white text-slate-950 p-4 space-y-6">
+        {activePrintPayload.mode === 'A5_SHIPPING_LABEL' &&
+          activePrintPayload.orders.map((ord) => (
+            <A5ShippingLabelSheet
+              key={ord.id}
+              order={ord}
+              template={activePrintPayload.template}
+              warehouseNameFa={
+                activePrintPayload.warehouseNameById[ord.warehouseId] ||
+                `انبار #${ord.warehouseId}`
+              }
+              isPrintMode
+            />
+          ))}
+
+        {activePrintPayload.mode === 'A4_SALES_INVOICE' &&
+          activePrintPayload.orders.map((ord) => (
+            <A4SalesInvoiceSheet
+              key={ord.id}
+              order={ord}
+              template={activePrintPayload.template}
+              warehouseNameFa={
+                activePrintPayload.warehouseNameById[ord.warehouseId] ||
+                `انبار #${ord.warehouseId}`
+              }
+              isPrintMode
+            />
+          ))}
+
+        {activePrintPayload.mode === 'SALES_REPORT_PDF' && (
+          <div
+            dir="rtl"
+            className="w-[200mm] mx-auto p-6 space-y-4"
+            style={{
+              fontFamily: resolvePrintCssFont(
+                activePrintPayload.template.fontFamily
+              ),
+              fontSize: `${activePrintPayload.template.baseFontSizePx}px`,
+            }}
+          >
+            <div className="pb-3 border-b-2 border-slate-900 flex items-center justify-between">
+              <div>
+                <h1 className="text-lg font-bold">
+                  گزارش فروش بازه‌ای — فروشگاه فولاد و قله
+                </h1>
+                <div className="text-xs text-slate-600 mt-1">
+                  بازه گزارش شمسی: {activePrintPayload.jalaliRangeLabelFa}
+                </div>
+              </div>
+              <div className="text-left font-mono text-xs">
+                <div>تاریخ چاپ: {formatJalaliDate(new Date())}</div>
+                <div>
+                  تعداد سفارش: {formatToman(activePrintPayload.orders.length)}
+                </div>
+              </div>
+            </div>
+
+            <table className="w-full border-collapse text-right text-xs">
+              <thead>
+                <tr className="bg-slate-900 text-white">
+                  <th className="py-2 px-2 border border-slate-900">شماره سفارش</th>
+                  <th className="py-2 px-2 border border-slate-900">تاریخ شمسی</th>
+                  <th className="py-2 px-2 border border-slate-900">خریدار / شهر</th>
+                  <th className="py-2 px-2 border border-slate-900">کانال</th>
+                  <th className="py-2 px-2 border border-slate-900">ناوگان</th>
+                  <th className="py-2 px-2 border border-slate-900">وضعیت</th>
+                  <th className="py-2 px-2 border border-slate-900">مبلغ (تومان)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activePrintPayload.orders.map((ord) => (
+                  <tr key={ord.id}>
+                    <td className="py-2 px-2 border border-slate-300 font-mono">
+                      {ord.orderNumber}
+                    </td>
+                    <td className="py-2 px-2 border border-slate-300 font-mono">
+                      {formatJalaliDateTime(ord.createdAt)}
+                    </td>
+                    <td className="py-2 px-2 border border-slate-300">
+                      {ord.recipientNameFa || 'مشتری'} (
+                      {ord.recipientCityFa || 'مشهد'})
+                    </td>
+                    <td className="py-2 px-2 border border-slate-300 font-mono">
+                      {ord.salesChannel}
+                    </td>
+                    <td className="py-2 px-2 border border-slate-300">
+                      {ord.shippingCarrier}
+                    </td>
+                    <td className="py-2 px-2 border border-slate-300">
+                      {ord.status}
+                    </td>
+                    <td className="py-2 px-2 border border-slate-300 font-mono font-bold tabular-nums">
+                      {formatToman(ord.totalAmountToman)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            <div className="pt-3 border-t-2 border-slate-900 flex items-center justify-between font-bold text-sm">
+              <span>جمع کل فروش بازه انتخاب‌شده:</span>
+              <span className="font-mono tabular-nums">
+                {formatToman(
+                  activePrintPayload.orders.reduce(
+                    (sum, o) => sum + o.totalAmountToman,
+                    0
+                  )
+                )}{' '}
+                تومان
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    )}
+    </>
   );
 }

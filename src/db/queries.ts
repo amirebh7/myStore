@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  adminReportExports,
   apiIrVerifications,
   auditLogs,
   authSessions,
@@ -17,6 +18,7 @@ import {
   otpRequests,
   paymentTransactions,
   priceInquiries,
+  printTemplates,
   products,
   productVariants,
   rmaRequests,
@@ -30,6 +32,7 @@ import {
   warehouseTransfers,
 } from './schema.ts';
 import { seedChapterSevenFoundation } from './chapter7-queries.ts';
+import { seedChapterEightFoundation } from './chapter8-queries.ts';
 import {
   normalizePersianDigits,
   validateIranianMobile,
@@ -1185,13 +1188,16 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
     // ۹.۷. داده‌های نمونه فصل ۷ (مرجوعی RMA، دفتر کل کیف پول داخلی و استعلام مقطعی api.ir)
     await seedChapterSevenFoundation();
 
+    // ۹.۸. داده‌های نمونه فصل ۸ (قالب‌های چاپ A5/A4 با فونت قابل تغییر، سفارش‌های چندروزه و گزارش‌های مدیریت)
+    await seedChapterEightFoundation();
+
     // ۱۰. ثبت در جدول Audit Log
     await db.insert(auditLogs).values({
       actorUid,
       actorRole: 'SUPER_ADMIN',
-      action: 'CHAPTER_1_TO_7_RMA_WALLET_API_IR_SEED',
+      action: 'CHAPTER_1_TO_8_ADMIN_PRINT_REPORTS_SEED',
       entityType: 'SYSTEM_SCHEMA',
-      entityId: 'CH-07',
+      entityId: 'CH-08',
       diffJson: {
         vendorCode: mainVendor.code,
         productsCount: sampleProducts.length,
@@ -1199,6 +1205,7 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
         guestCartAndBullMqReady: true,
         shippingShaparakSmsReady: true,
         rmaWalletApiIrReady: true,
+        adminPrintAndExcelReady: true,
       },
       ipAddress: '127.0.0.1',
     });
@@ -1206,14 +1213,14 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
     return { ok: true };
   } catch (error) {
     console.error('Database seed failed:', error);
-    throw new Error('خطا در مقداردهی اولیه داده‌های پایه فصل ۱ تا ۷.', {
+    throw new Error('خطا در مقداردهی اولیه داده‌های پایه فصل ۱ تا ۸.', {
       cause: error,
     });
   }
 }
 
 /**
- * خواندن وضعیت کامل جداول فصل ۱ تا ۷ برای نمایش زنده در داشبورد و ویترین
+ * خواندن وضعیت کامل جداول فصل ۱ تا ۸ برای نمایش زنده در داشبورد و ویترین
  */
 export async function getChapterOneFoundationSnapshot() {
   try {
@@ -1231,12 +1238,20 @@ export async function getChapterOneFoundationSnapshot() {
       allCarts.length === 0 ||
       allShippingConfigs.length === 0
     ) {
-      await seedChapterOneFoundation('AUTO_BOOTSTRAP_CH7');
+      await seedChapterOneFoundation('AUTO_BOOTSTRAP_CH8');
     } else {
-      const [existingRma, existingWalletTx, existingApiIr] = await Promise.all([
+      const [
+        existingRma,
+        existingWalletTx,
+        existingApiIr,
+        existingTemplates,
+        existingExports,
+      ] = await Promise.all([
         db.select().from(rmaRequests).limit(1),
         db.select().from(walletTransactions).limit(1),
         db.select().from(apiIrVerifications).limit(1),
+        db.select().from(printTemplates).limit(2),
+        db.select().from(adminReportExports).limit(1),
       ]);
       if (
         existingRma.length === 0 ||
@@ -1244,6 +1259,9 @@ export async function getChapterOneFoundationSnapshot() {
         existingApiIr.length === 0
       ) {
         await seedChapterSevenFoundation();
+      }
+      if (existingTemplates.length < 2 || existingExports.length === 0) {
+        await seedChapterEightFoundation();
       }
     }
 
@@ -1274,6 +1292,8 @@ export async function getChapterOneFoundationSnapshot() {
       rmaRequestRows,
       walletTransactionRows,
       apiIrVerificationRows,
+      printTemplateRows,
+      adminReportExportRows,
     ] = await Promise.all([
       db.select().from(vendors),
       db.select().from(warehouses),
@@ -1281,7 +1301,7 @@ export async function getChapterOneFoundationSnapshot() {
       db.select().from(products).orderBy(products.id),
       db.select().from(productVariants).orderBy(productVariants.id),
       db.select().from(inventoryStocks).orderBy(inventoryStocks.id),
-      db.select().from(orders).orderBy(desc(orders.createdAt)).limit(10),
+      db.select().from(orders).orderBy(desc(orders.createdAt)).limit(25),
       db.select().from(auditLogs).orderBy(desc(auditLogs.createdAt)).limit(16),
       db.select().from(users).orderBy(users.id),
       db.select().from(otpRequests).orderBy(desc(otpRequests.createdAt)).limit(8),
@@ -1353,6 +1373,12 @@ export async function getChapterOneFoundationSnapshot() {
         .from(apiIrVerifications)
         .orderBy(desc(apiIrVerifications.verifiedAt))
         .limit(15),
+      db.select().from(printTemplates).orderBy(printTemplates.id),
+      db
+        .select()
+        .from(adminReportExports)
+        .orderBy(desc(adminReportExports.createdAt))
+        .limit(20),
     ]);
 
     return {
@@ -1385,9 +1411,11 @@ export async function getChapterOneFoundationSnapshot() {
       apiIrLiveTokenConfigured: Boolean(
         (process.env.API_IR_TOKEN || '').trim()
       ),
+      printTemplates: printTemplateRows,
+      adminReportExports: adminReportExportRows,
     };
   } catch (error) {
-    console.error('Failed to fetch Chapter 1-7 snapshot:', error);
+    console.error('Failed to fetch Chapter 1-8 snapshot:', error);
     throw new Error('خطا در دریافت اطلاعات پایه از دیتابیس PostgreSQL.', {
       cause: error,
     });

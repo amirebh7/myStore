@@ -1,5 +1,10 @@
 import type { Metadata } from 'next';
-import { Vazirmatn, JetBrains_Mono } from 'next/font/google';
+import {
+  Vazirmatn,
+  JetBrains_Mono,
+  Readex_Pro,
+  Noto_Naskh_Arabic,
+} from 'next/font/google';
 import './globals.css';
 
 const vazirmatn = Vazirmatn({
@@ -13,6 +18,20 @@ const jetbrainsMono = JetBrains_Mono({
   subsets: ['latin'],
   weight: ['400', '500', '600'],
   variable: '--font-mono',
+  display: 'swap',
+});
+
+const readexPro = Readex_Pro({
+  subsets: ['arabic', 'latin'],
+  weight: ['400', '600', '700'],
+  variable: '--font-readex-pro',
+  display: 'swap',
+});
+
+const notoNaskhArabic = Noto_Naskh_Arabic({
+  subsets: ['arabic'],
+  weight: ['400', '600', '700'],
+  variable: '--font-noto-naskh',
   display: 'swap',
 });
 
@@ -43,7 +62,7 @@ export default function RootLayout({
     <html
       lang="fa"
       dir="rtl"
-      className={`${vazirmatn.variable} ${jetbrainsMono.variable}`}
+      className={`${vazirmatn.variable} ${jetbrainsMono.variable} ${readexPro.variable} ${notoNaskhArabic.variable}`}
     >
       <body
         suppressHydrationWarning

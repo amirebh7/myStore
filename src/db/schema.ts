@@ -151,6 +151,22 @@ export const orders = pgTable('orders', {
   trackingCode: text('tracking_code'),
   totalAmountToman: integer('total_amount_toman').notNull(),
   reservedUntil: timestamp('reserved_until'),
+  recipientNameFa: text('recipient_name_fa'),
+  recipientPhone: text('recipient_phone'),
+  recipientCityFa: text('recipient_city_fa'),
+  recipientAddressFa: text('recipient_address_fa'),
+  recipientPostalCode: text('recipient_postal_code'),
+  packageWeightGrams: integer('package_weight_grams'),
+  itemsSummaryJson: jsonb('items_summary_json')
+    .$type<
+      Array<{
+        sku: string;
+        titleFa: string;
+        qty: number;
+        unitPriceToman: number;
+        serialCode?: string | null;
+      }>
+    >(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -674,5 +690,41 @@ export const walletTransactionsRelations = relations(walletTransactions, ({ one 
     references: [apiIrVerifications.id],
   }),
 }));
+
+// ۲۷. جدول قالب‌های چاپ دسته‌ای لیبل A5 و فاکتور A4 با فونت قابل تغییر توسط ادمین (فصل ۸)
+export const printTemplates = pgTable('print_templates', {
+  id: serial('id').primaryKey(),
+  templateKey: text('template_key').notNull().unique(), // A5_SHIPPING_LABEL | A4_SALES_INVOICE
+  titleFa: text('title_fa').notNull(),
+  paperSize: text('paper_size').default('A5').notNull(), // A5 | A4
+  fontFamily: text('font_family').default('VAZIRMATN').notNull(), // VAZIRMATN | READEX_PRO | NOTO_NASKH | TAHOMA_CLASSIC | JETBRAINS_MONO
+  baseFontSizePx: integer('base_font_size_px').default(12).notNull(),
+  headingFontSizePx: integer('heading_font_size_px').default(16).notNull(),
+  marginMm: integer('margin_mm').default(8).notNull(),
+  storeTitleFa: text('store_title_fa').notNull(),
+  senderPhone: text('sender_phone').notNull(),
+  senderAddressFa: text('sender_address_fa').notNull(),
+  senderPostalCode: text('sender_postal_code').notNull(),
+  showBarcode: boolean('show_barcode').default(true).notNull(),
+  showSerialWarranty: boolean('show_serial_warranty').default(true).notNull(),
+  showOrderNote: boolean('show_order_note').default(true).notNull(),
+  footerNoteFa: text('footer_note_fa').notNull(),
+  updatedByUid: text('updated_by_uid').default('STAFF-SUPER-01').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۲۸. جدول تاریخچه گزارش‌های Excel/PDF و چاپ دسته‌ای پنل مدیریت (فصل ۸)
+export const adminReportExports = pgTable('admin_report_exports', {
+  id: serial('id').primaryKey(),
+  exportCode: text('export_code').notNull().unique(), // e.g., RPT-1404-801
+  reportType: text('report_type').notNull(), // SALES_RANGE | LOW_STOCK | DAILY_PARCELS | BATCH_A5_LABELS | BATCH_A4_INVOICES
+  exportFormat: text('export_format').notNull(), // EXCEL_XLS | CSV_UTF8 | PDF_PRINT
+  jalaliDateRangeFa: text('jalali_date_range_fa').notNull(),
+  recordCount: integer('record_count').default(0).notNull(),
+  actorUid: text('actor_uid').notNull(),
+  summaryFa: text('summary_fa').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 
 
