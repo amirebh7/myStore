@@ -433,13 +433,101 @@ export const shipmentSmsLogs = pgTable('shipment_sms_logs', {
   orderNumber: text('order_number').notNull(),
   recipientPhone: text('recipient_phone').notNull(),
   shippingCarrier: text('shipping_carrier').notNull(), // POST | TIPAX | MASHHAD_COURIER
-  stage: text('stage').notNull(), // STAGE_1_PREPARING | STAGE_2_DISPATCHED | STAGE_3_DELIVERED_REVIEW | EMERGENCY_DELIVERY_ALERT
+  stage: text('stage').notNull(), // STAGE_1_PREPARING | STAGE_2_DISPATCHED | STAGE_3_DELIVERED_REVIEW | EMERGENCY_DELIVERY_ALERT | RMA_SETTLED_NOTIFICATION
   patternCode: text('pattern_code').notNull(),
   trackingCode: text('tracking_code'),
   trackingUrl: text('tracking_url'),
   deliveryPinCode: text('delivery_pin_code'), // کد تحویل امنیتی ۴ رقمی برای مرسولات باارزش
   reviewInviteScheduledFor: timestamp('review_invite_scheduled_for'), // زمان‌بندی ۲۴ تا ۴۸ ساعت بعد برای لینک ثبت نظر محصول
   messageBodyFa: text('message_body_fa').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۲۴. جدول سوابق احراز هویت مقطعی (Just-in-Time) تطابق کارت/شبا، کد ملی و موبایل در api.ir (فصل ۷)
+export const apiIrVerifications = pgTable('api_ir_verifications', {
+  id: serial('id').primaryKey(),
+  verificationCode: text('verification_code').notNull().unique(), // مثال: APIIR-1404-301
+  userId: integer('user_id').references(() => users.id),
+  phone: text('phone').notNull(),
+  nationalCode: text('national_code').notNull(),
+  cardNumber: text('card_number').notNull(),
+  shebaNumber: text('sheba_number').notNull(),
+  executionMode: text('execution_mode').default('SANDBOX_SIMULATOR').notNull(), // LIVE_API_IR | SANDBOX_SIMULATOR
+  mobileNationalMatched: boolean('mobile_national_matched').default(false).notNull(),
+  cardNationalMatched: boolean('card_national_matched').default(false).notNull(),
+  isFullyVerified: boolean('is_fully_verified').default(false).notNull(),
+  providerMessageFa: text('provider_message_fa').notNull(),
+  verifiedAt: timestamp('verified_at').defaultNow().notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+});
+
+// ۲۵. جدول پرونده‌های ۵ مرحله‌ای مرجوعی کالا (RMA Requests - فصل ۷)
+export const rmaRequests = pgTable('rma_requests', {
+  id: serial('id').primaryKey(),
+  rmaCode: text('rma_code').unique(), // پس از بررسی مرحله ۲ صادر می‌شود: RMA-1404-501
+  orderNumber: text('order_number').notNull(),
+  userId: integer('user_id').references(() => users.id),
+  customerNameFa: text('customer_name_fa').notNull(),
+  customerPhone: text('customer_phone').notNull(),
+  productId: integer('product_id')
+    .references(() => products.id)
+    .notNull(),
+  variantId: integer('variant_id')
+    .references(() => productVariants.id)
+    .notNull(),
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
+    .notNull(),
+  serialCode: text('serial_code'),
+  quantity: integer('quantity').default(1).notNull(),
+  refundAmountToman: integer('refund_amount_toman').notNull(),
+  reasonCode: text('reason_code').notNull(), // TECHNICAL_DEFECT | WRONG_ITEM | PHYSICAL_DAMAGE | CUSTOMER_REMORSE
+  shippingCostPayer: text('shipping_cost_payer').default('CUSTOMER').notNull(), // CUSTOMER | STORE_ENAMAD_EXCEPTION
+  customerNoteFa: text('customer_note_fa').notNull(),
+  evidenceFilesJson: jsonb('evidence_files_json')
+    .$type<Array<{ titleFa: string; fileName: string; mediaType: 'IMAGE' | 'VIDEO' }>>()
+    .default([])
+    .notNull(),
+  refundMethod: text('refund_method').default('WALLET').notNull(), // WALLET | BANK_CARD
+  refundCardNumber: text('refund_card_number'),
+  refundShebaNumber: text('refund_sheba_number'),
+  status: text('status').default('REQUESTED').notNull(), // REQUESTED | RMA_ISSUED_AWAITING_TRACKING | SHIPPED_BY_CUSTOMER | EXPIRED_NO_TRACKING | INSPECTED_APPROVED_FOR_SETTLEMENT | SETTLED_COMPLETED | REJECTED
+  returnWarehouseAddressFa: text('return_warehouse_address_fa'),
+  trackingDeadlineAt: timestamp('tracking_deadline_at'), // مهلت ۷۲ ساعته برای ثبت کد رهگیری پستی توسط مشتری
+  returnCarrier: text('return_carrier'), // POST | TIPAX | MASHHAD_COURIER
+  returnTrackingCode: text('return_tracking_code'),
+  returnReceiptRef: text('return_receipt_ref'),
+  inspectionOutcome: text('inspection_outcome').default('PENDING').notNull(), // PENDING | RESTOCK_SELLABLE | DAMAGED_QUARANTINE
+  inspectionNoteFa: text('inspection_note_fa'),
+  apiIrVerificationId: integer('api_ir_verification_id').references(
+    () => apiIrVerifications.id
+  ),
+  reviewedByUid: text('reviewed_by_uid'),
+  inspectedByUid: text('inspected_by_uid'),
+  settledByUid: text('settled_by_uid'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۲۶. جدول دفتر کل تغییرناپذیر کیف پول داخلی (Wallet Transactions Ledger - فصل ۷)
+export const walletTransactions = pgTable('wallet_transactions', {
+  id: serial('id').primaryKey(),
+  transactionNumber: text('transaction_number').notNull().unique(), // مثال: WLT-1404-901
+  userId: integer('user_id')
+    .references(() => users.id)
+    .notNull(),
+  txType: text('tx_type').notNull(), // RMA_REFUND_CREDIT | PURCHASE_DEBIT | WITHDRAWAL_HOLD | WITHDRAWAL_SETTLED | WITHDRAWAL_REJECTED_REFUND
+  amountToman: integer('amount_toman').notNull(),
+  balanceAfterToman: integer('balance_after_toman').notNull(),
+  referenceCode: text('reference_code').notNull(), // شماره RMA، شماره سبد/سفارش یا کد برداشت WDR
+  destinationCardNumber: text('destination_card_number'),
+  destinationSheba: text('destination_sheba'),
+  apiIrVerificationId: integer('api_ir_verification_id').references(
+    () => apiIrVerifications.id
+  ),
+  status: text('status').default('COMPLETED').notNull(), // COMPLETED | PENDING_FINANCE_SETTLEMENT | REJECTED
+  descriptionFa: text('description_fa').notNull(),
+  actorUid: text('actor_uid').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
@@ -552,4 +640,39 @@ export const cartItemsRelations = relations(cartItems, ({ one }) => ({
     references: [warehouses.id],
   }),
 }));
+
+export const rmaRequestsRelations = relations(rmaRequests, ({ one }) => ({
+  user: one(users, {
+    fields: [rmaRequests.userId],
+    references: [users.id],
+  }),
+  product: one(products, {
+    fields: [rmaRequests.productId],
+    references: [products.id],
+  }),
+  variant: one(productVariants, {
+    fields: [rmaRequests.variantId],
+    references: [productVariants.id],
+  }),
+  warehouse: one(warehouses, {
+    fields: [rmaRequests.warehouseId],
+    references: [warehouses.id],
+  }),
+  apiIrVerification: one(apiIrVerifications, {
+    fields: [rmaRequests.apiIrVerificationId],
+    references: [apiIrVerifications.id],
+  }),
+}));
+
+export const walletTransactionsRelations = relations(walletTransactions, ({ one }) => ({
+  user: one(users, {
+    fields: [walletTransactions.userId],
+    references: [users.id],
+  }),
+  apiIrVerification: one(apiIrVerifications, {
+    fields: [walletTransactions.apiIrVerificationId],
+    references: [apiIrVerifications.id],
+  }),
+}));
+
 

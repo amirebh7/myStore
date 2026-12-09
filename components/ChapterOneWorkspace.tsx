@@ -61,6 +61,7 @@ import {
 } from '../lib/jalali.ts';
 import ChapterFiveCartHub from './ChapterFiveCartHub.tsx';
 import ChapterSixLogisticsPaymentHub from './ChapterSixLogisticsPaymentHub.tsx';
+import ChapterSevenRmaWalletHub from './ChapterSevenRmaWalletHub.tsx';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -396,6 +397,78 @@ export interface FoundationSnapshot {
     messageBodyFa: string;
     createdAt: string;
   }>;
+  rmaRequests?: Array<{
+    id: number;
+    rmaCode: string | null;
+    orderNumber: string;
+    userId: number | null;
+    customerNameFa: string;
+    customerPhone: string;
+    productId: number;
+    variantId: number;
+    warehouseId: number;
+    serialCode: string | null;
+    quantity: number;
+    refundAmountToman: number;
+    reasonCode: string;
+    shippingCostPayer: string;
+    customerNoteFa: string;
+    evidenceFilesJson: Array<{
+      titleFa: string;
+      fileName: string;
+      mediaType: 'IMAGE' | 'VIDEO';
+    }>;
+    refundMethod: string;
+    refundCardNumber: string | null;
+    refundShebaNumber: string | null;
+    status: string;
+    returnWarehouseAddressFa: string | null;
+    trackingDeadlineAt: string | null;
+    returnCarrier: string | null;
+    returnTrackingCode: string | null;
+    returnReceiptRef: string | null;
+    inspectionOutcome: string;
+    inspectionNoteFa: string | null;
+    apiIrVerificationId: number | null;
+    reviewedByUid: string | null;
+    inspectedByUid: string | null;
+    settledByUid: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  walletTransactions?: Array<{
+    id: number;
+    transactionNumber: string;
+    userId: number;
+    txType: string;
+    amountToman: number;
+    balanceAfterToman: number;
+    referenceCode: string | null;
+    destinationCardNumber: string | null;
+    destinationSheba: string | null;
+    apiIrVerificationId: number | null;
+    status: string;
+    descriptionFa: string;
+    actorUid: string;
+    createdAt: string;
+  }>;
+  apiIrVerifications?: Array<{
+    id: number;
+    verificationCode: string;
+    userId: number | null;
+    phone: string;
+    nationalCode: string;
+    cardNumber: string;
+    shebaNumber: string;
+    executionMode: string;
+    mobileNationalMatched: boolean;
+    cardNationalMatched: boolean;
+    isFullyVerified: boolean;
+    providerMessageFa: string;
+    verifiedAt: string;
+    expiresAt: string;
+  }>;
+  apiIrLiveTokenConfigured?: boolean;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -446,7 +519,7 @@ const ROADMAP_CHAPTERS = [
     phase: 1,
     title: 'فرآیند جامع مرجوعی کالا (RMA)، کیف پول داخلی و احراز هویت مقطعی api.ir',
     desc: 'صدور کد RMA، الزام ثبت کد رهگیری پستی توسط مشتری در مهلت ۷۲ ساعته، کارشناسی انبار و تطابق کارت/کد ملی/موبایل هنگام تسویه.',
-    done: false,
+    done: true,
   },
   {
     ch: 8,
@@ -2062,22 +2135,22 @@ export default function ChapterOneWorkspace({
             ویترین فروشگاه
           </a>
           <a
-            href="#chapter-6-hub"
+            href="#chapter-7-hub"
             className="text-blue-600 font-semibold hover:text-blue-700 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۶: ارسال، پیک مشهد و شاپرک
+            فصل ۷: مرجوعی، کیف پول و api.ir
+          </a>
+          <a
+            href="#chapter-6-hub"
+            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
+          >
+            فصل ۶: ارسال و شاپرک
           </a>
           <a
             href="#chapter-5-hub"
             className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۵: سبد مهمان و صف BullMQ
-          </a>
-          <a
-            href="#chapter-4-hub"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            فصل ۴: انبار و بارکدخوان
+            فصل ۵: سبد و قفل ۳۰ دقیقه
           </a>
           <a
             href="#roadmap"
@@ -2144,13 +2217,13 @@ export default function ChapterOneWorkspace({
             <div className="lg:col-span-7 flex flex-col justify-between p-8 lg:p-10 bg-slate-900 text-white rounded-2xl">
               <div className="space-y-5">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
-                  <span>فصل ۱ تا ۶ تکمیل‌شده</span>
+                  <span>فصل ۱ تا ۷ تکمیل‌شده</span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-mono">
                     تقویم شمسی: {formatJalaliDate(new Date())}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>پست/تیپاکس (+۱۵٪) + پیک شهری مشهد + شاپرک و پیامک ۳ مرحله‌ای</span>
+                  <span>مرجوعی ۵ مرحله‌ای RMA + کیف پول داخلی + احراز هویت api.ir</span>
                 </div>
 
                 <h1
@@ -2161,27 +2234,27 @@ export default function ChapterOneWorkspace({
                 </h1>
 
                 <p className="text-sm lg:text-base text-slate-300 leading-relaxed max-w-2xl">
-                  مجهز به محاسبه‌گر هوشمند وزن واقعی و حجمی پست و تیپاکس (+ درصد
-                  حاشیه قابل تنظیم ادمین)، پیک موتوری سریع شهری مشهد، آداپتور
-                  چنددرگاهی شاپرکی با شبیه‌ساز Callback و پیامک خدماتی ۳ مرحله‌ای
-                  همراه با کد امنیتی ۴ رقمی تحویل.
+                  مجهز به چرخه ۵ مرحله‌ای مرجوعی کالا (RMA) با مهلت ۷۲ ساعته ثبت
+                  کد رهگیری پستی و کنترل RBAC، دفتر کل کیف پول داخلی (شارژ
+                  مرجوعی، خرید از کیف پول و برداشت بانکی) و استعلام مقطعی تطابق
+                  سه‌گانه کارت، کد ملی و موبایل در api.ir.
                 </p>
               </div>
 
               <div className="pt-8 mt-8 border-t border-slate-800 flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <a
-                    href="#chapter-6-hub"
+                    href="#chapter-7-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-500 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>ورود به مرکز فصل ۶ (محاسبه‌گر پست/تیپاکس / پیک مشهد / شاپرک / پیامک ۳ مرحله‌ای)</span>
+                    <span>ورود به مرکز فصل ۷ (مرجوعی RMA / کیف پول / api.ir)</span>
                     <ArrowLeft className="w-3.5 h-3.5" />
                   </a>
                   <a
-                    href="#chapter-5-hub"
+                    href="#chapter-6-hub"
                     className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-slate-200 bg-slate-800 rounded-lg hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0"
                   >
-                    <span>فصل ۵ (سبد مهمان و قفل ۳۰ دقیقه)</span>
+                    <span>فصل ۶ (ارسال، پیک مشهد و شاپرک)</span>
                   </a>
                 </div>
 
@@ -2696,6 +2769,13 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 7 HUB: 5-Stage RMA Workflow, Internal Wallet Ledger & Just-in-Time api.ir KYC */}
+        <ChapterSevenRmaWalletHub
+          snapshot={snapshot}
+          onSnapshotUpdate={setSnapshot}
+          onActionMessage={setActionMessage}
+        />
 
         {/* CHAPTER 6 HUB: Smart Shipping Calculator (Post/Tipax + Margin%), Mashhad City Courier, Shaparak Payment Adapter & 3-Stage SMS */}
         <ChapterSixLogisticsPaymentHub
@@ -5830,16 +5910,16 @@ export default function ChapterOneWorkspace({
                 <span className="mx-1.5" aria-hidden="true">
                   ·
                 </span>
-                <span>فصل ۱، ۲ و ۳ تکمیل‌شده</span>
+                <span>فصل ۱ تا ۷ تکمیل‌شده</span>
               </div>
               <h2 className="text-2xl font-bold text-slate-900">
                 ۰۵. نقشه راه فازبندی‌شده ۱۸ فصلی پروژه
               </h2>
               <p className="text-sm text-slate-600 max-w-3xl">
-                فصل اول، دوم و سوم به‌طور کامل روی دیتابیس PostgreSQL پیاده‌سازی
-                و تست شده‌اند. در گام بعدی آماده ورود به **فصل چهارم (چندانباری،
-                حواله انتقال بین‌انباری، انبارگردانی، هشدار موجودی و ردیابی شماره
-                سریال با بارکدخوان)** هستیم.
+                فصل‌های ۱ تا ۷ به‌طور کامل روی دیتابیس PostgreSQL پیاده‌سازی و
+                تست شده‌اند. در گام بعدی آماده ورود به فصل هشتم (پنل ادمین فارسی،
+                تقویم شمسی، چاپ دسته‌ای لیبل A5 و فاکتور A4 و گزارش‌های
+                Excel/PDF) هستیم.
               </p>
             </div>
 
@@ -5936,7 +6016,7 @@ export default function ChapterOneWorkspace({
             <span className="mx-2" aria-hidden="true">
               ·
             </span>
-            <span>فصل ۱، ۲ و ۳ از نقشه راه ۱۸ فصلی</span>
+            <span>فصل ۱ تا ۷ از نقشه راه ۱۸ فصلی</span>
           </div>
           <div className="font-mono tabular-nums">
             تاریخ امروز: {formatJalaliDate(new Date())}
