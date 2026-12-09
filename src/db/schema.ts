@@ -298,6 +298,79 @@ export const inventoryAdjustments = pgTable('inventory_adjustments', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// ۱۷. جدول نشست‌های سبد خرید مهمان و ادغام‌شده با OTP (Cart Sessions - فصل ۵)
+export const cartSessions = pgTable('cart_sessions', {
+  id: serial('id').primaryKey(),
+  sessionKey: text('session_key').notNull().unique(), // e.g., GUEST-CART-1404-001
+  userId: integer('user_id').references(() => users.id),
+  mergedPhone: text('merged_phone'), // شماره موبایل تاییدشده با OTP هنگام ادغام سبد
+  status: text('status').default('ACTIVE_RESERVED').notNull(), // ACTIVE_RESERVED | MERGED_WITH_OTP | ABANDONED_CART | CHECKED_OUT
+  appliedDiscountCode: text('applied_discount_code'),
+  discountAmountToman: integer('discount_amount_toman').default(0).notNull(),
+  subtotalToman: integer('subtotal_toman').default(0).notNull(),
+  payableToman: integer('payable_toman').default(0).notNull(),
+  reservedUntil: timestamp('reserved_until'), // مهلت قفل ۳۰ دقیقه‌ای رزرو بی‌سروصدا
+  abandonedReminderAt: timestamp('abandoned_reminder_at'), // زمان ارسال پیامک یادآوری ۲ ساعت پس از رها شدن سبد
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۱۸. جدول اقلام سبد خرید و وضعیت رزرو بی‌سروصدا (Cart Items - فصل ۵)
+export const cartItems = pgTable('cart_items', {
+  id: serial('id').primaryKey(),
+  cartSessionId: integer('cart_session_id')
+    .references(() => cartSessions.id)
+    .notNull(),
+  variantId: integer('variant_id')
+    .references(() => productVariants.id)
+    .notNull(),
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
+    .notNull(),
+  quantity: integer('quantity').default(1).notNull(),
+  unitPriceToman: integer('unit_price_toman').notNull(),
+  reservationState: text('reservation_state').default('IS_RESERVED').notNull(), // IS_RESERVED | RELEASED_ABANDONED
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۱۹. جدول کدهای تخفیف پایه و شرطی با قانون Max Discount Wins (Discount Codes - فصل ۵)
+export const discountCodes = pgTable('discount_codes', {
+  id: serial('id').primaryKey(),
+  code: text('code').notNull().unique(), // e.g., FOOLAD15, CAMP500, FIRST300
+  titleFa: text('title_fa').notNull(),
+  discountType: text('discount_type').notNull(), // PERCENTAGE | FIXED_TOMAN
+  discountValue: integer('discount_value').notNull(),
+  maxDiscountToman: integer('max_discount_toman'), // سقف تخفیف تومانی برای کدهای درصدی
+  minCartToman: integer('min_cart_toman').default(0).notNull(), // شرط حداقل مبلغ سبد
+  allowedDomainType: text('allowed_domain_type').default('ALL').notNull(), // ALL | CONSTRUCTION_TOOLS | CAMPING_GEAR
+  firstOrderOnly: boolean('first_order_only').default(false).notNull(), // شرط اولین خرید
+  usageLimit: integer('usage_limit').default(100).notNull(),
+  usedCount: integer('used_count').default(0).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  expiresAt: timestamp('expires_at').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۲۰. جدول صف زمان‌بندی ۳۰ دقیقه‌ای BullMQ جهت آزادسازی خودکار رزرو (BullMQ Reservation Jobs - فصل ۵)
+export const bullmqReservationJobs = pgTable('bullmq_reservation_jobs', {
+  id: serial('id').primaryKey(),
+  jobId: text('job_id').notNull().unique(), // e.g., BULLMQ-LOCK-30M-901
+  queueName: text('queue_name')
+    .default('cart-reservation-expiry-30m')
+    .notNull(),
+  cartSessionId: integer('cart_session_id')
+    .references(() => cartSessions.id)
+    .notNull(),
+  sessionKey: text('session_key').notNull(),
+  status: text('status').default('WAITING_DELAY').notNull(), // WAITING_DELAY | COMPLETED_RELEASED | CANCELLED_ON_MERGE_OR_CHECKOUT
+  delayMinutes: integer('delay_minutes').default(30).notNull(),
+  totalReservedUnits: integer('total_reserved_units').default(0).notNull(),
+  scheduledFor: timestamp('scheduled_for').notNull(),
+  processedAt: timestamp('processed_at'),
+  resultSummaryFa: text('result_summary_fa'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
 // روابط جداول (Relations)
 export const vendorsRelations = relations(vendors, ({ many }) => ({
   products: many(products),
@@ -383,3 +456,28 @@ export const priceInquiriesRelations = relations(priceInquiries, ({ one }) => ({
     references: [products.id],
   }),
 }));
+
+export const cartSessionsRelations = relations(cartSessions, ({ one, many }) => ({
+  user: one(users, {
+    fields: [cartSessions.userId],
+    references: [users.id],
+  }),
+  items: many(cartItems),
+  bullmqJobs: many(bullmqReservationJobs),
+}));
+
+export const cartItemsRelations = relations(cartItems, ({ one }) => ({
+  cartSession: one(cartSessions, {
+    fields: [cartItems.cartSessionId],
+    references: [cartSessions.id],
+  }),
+  variant: one(productVariants, {
+    fields: [cartItems.variantId],
+    references: [productVariants.id],
+  }),
+  warehouse: one(warehouses, {
+    fields: [cartItems.warehouseId],
+    references: [warehouses.id],
+  }),
+}));
+

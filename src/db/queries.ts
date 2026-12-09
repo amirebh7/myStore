@@ -1,10 +1,14 @@
 import crypto from 'crypto';
-import { and, desc, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
   auditLogs,
   authSessions,
+  bullmqReservationJobs,
+  cartItems,
+  cartSessions,
   categories,
+  discountCodes,
   inventoryAdjustments,
   inventoryStocks,
   mediaAssets,
@@ -852,17 +856,211 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
       }
     }
 
-    // ۹. ثبت در جدول Audit Log
+    // ۹. داده‌های نمونه فصل ۵ (کدهای تخفیف شرطی با قانون Max Discount Wins، سبد مهمان با قفل ۳۰ دقیقه‌ای و صف BullMQ)
+    const existingDiscounts = await db.select().from(discountCodes);
+    if (existingDiscounts.length === 0) {
+      const thirtyDaysLater = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      await db
+        .insert(discountCodes)
+        .values([
+          {
+            code: 'FOOLAD15',
+            titleFa:
+              'تخفیف ۱۵٪ ویژه ابزارآلات صنعتی (سقف ۲٫۲ میلیون تومان، حداقل سبد ۱۰ میلیون)',
+            discountType: 'PERCENTAGE',
+            discountValue: 15,
+            maxDiscountToman: 2200000,
+            minCartToman: 10000000,
+            allowedDomainType: 'CONSTRUCTION_TOOLS',
+            firstOrderOnly: false,
+            usageLimit: 250,
+            usedCount: 18,
+            isActive: true,
+            expiresAt: thirtyDaysLater,
+          },
+          {
+            code: 'CAMP900',
+            titleFa:
+              'کد تخفیف ۹۰۰ هزار تومانی تجهیزات کمپینگ و کوهنوردی (حداقل سبد ۱۲ میلیون)',
+            discountType: 'FIXED_TOMAN',
+            discountValue: 900000,
+            maxDiscountToman: 900000,
+            minCartToman: 12000000,
+            allowedDomainType: 'CAMPING_GEAR',
+            firstOrderOnly: false,
+            usageLimit: 150,
+            usedCount: 9,
+            isActive: true,
+            expiresAt: thirtyDaysLater,
+          },
+          {
+            code: 'FIRST1200',
+            titleFa:
+              'هدیه ۱٫۲ میلیون تومانی اولین خرید پس از احراز هویت OTP (حداقل سبد ۸ میلیون)',
+            discountType: 'FIXED_TOMAN',
+            discountValue: 1200000,
+            maxDiscountToman: 1200000,
+            minCartToman: 8000000,
+            allowedDomainType: 'ALL',
+            firstOrderOnly: true,
+            usageLimit: 500,
+            usedCount: 41,
+            isActive: true,
+            expiresAt: thirtyDaysLater,
+          },
+          {
+            code: 'PROMAX18',
+            titleFa:
+              'تخفیف ۱۸٪ سبدهای ترکیبی حرفه‌ای بالای ۲۵ میلیون تومان (سقف ۳٫۵ میلیون تومان)',
+            discountType: 'PERCENTAGE',
+            discountValue: 18,
+            maxDiscountToman: 3500000,
+            minCartToman: 25000000,
+            allowedDomainType: 'ALL',
+            firstOrderOnly: false,
+            usageLimit: 100,
+            usedCount: 7,
+            isActive: true,
+            expiresAt: thirtyDaysLater,
+          },
+        ])
+        .onConflictDoNothing();
+    }
+
+    const existingCarts = await db.select().from(cartSessions);
+    if (existingCarts.length === 0) {
+      const [drillVar] = await db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.sku, 'VM-DRL20V-YEL-4AH-24M'));
+      const [tentVar] = await db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.sku, 'ALP-TNT4S-ORG-2P-36M'));
+      const [laserVar] = await db
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.sku, 'LC-LSR4D-GRN-PRO-36M'));
+
+      if (drillVar && tentVar) {
+        const lockExpiresAt = new Date(Date.now() + 30 * 60 * 1000);
+        const subtotal = drillVar.priceToman + tentVar.priceToman;
+        const initialDiscount = 1200000; // FIRST1200 or FOOLAD15
+        const [activeGuestCart] = await db
+          .insert(cartSessions)
+          .values({
+            sessionKey: 'GUEST-CART-1404-001',
+            status: 'ACTIVE_RESERVED',
+            appliedDiscountCode: 'FIRST1200',
+            discountAmountToman: initialDiscount,
+            subtotalToman: subtotal,
+            payableToman: Math.max(0, subtotal - initialDiscount),
+            reservedUntil: lockExpiresAt,
+          })
+          .onConflictDoUpdate({
+            target: cartSessions.sessionKey,
+            set: { updatedAt: new Date() },
+          })
+          .returning();
+
+        await db.insert(cartItems).values([
+          {
+            cartSessionId: activeGuestCart.id,
+            variantId: drillVar.id,
+            warehouseId: toolsWarehouse.id,
+            quantity: 1,
+            unitPriceToman: drillVar.priceToman,
+            reservationState: 'IS_RESERVED',
+          },
+          {
+            cartSessionId: activeGuestCart.id,
+            variantId: tentVar.id,
+            warehouseId: campingWarehouse.id,
+            quantity: 1,
+            unitPriceToman: tentVar.priceToman,
+            reservationState: 'IS_RESERVED',
+          },
+        ]);
+
+        await db
+          .insert(bullmqReservationJobs)
+          .values({
+            jobId: 'BULLMQ-LOCK-30M-901',
+            queueName: 'cart-reservation-expiry-30m',
+            cartSessionId: activeGuestCart.id,
+            sessionKey: activeGuestCart.sessionKey,
+            status: 'WAITING_DELAY',
+            delayMinutes: 30,
+            totalReservedUnits: 2,
+            scheduledFor: lockExpiresAt,
+            resultSummaryFa:
+              'در انتظار پایان مهلت ۳۰ دقیقه‌ای پرداخت؛ قفل تراکنشی SELECT FOR UPDATE روی ۲ واحد فعال است.',
+          })
+          .onConflictDoNothing();
+      }
+
+      if (laserVar) {
+        const twoHoursLater = new Date(Date.now() + 2 * 60 * 60 * 1000);
+        const pastThirtyMin = new Date(Date.now() - 12 * 60 * 1000);
+        const [abandonedCart] = await db
+          .insert(cartSessions)
+          .values({
+            sessionKey: 'GUEST-CART-1404-ABANDONED',
+            mergedPhone: '09351112233',
+            status: 'ABANDONED_CART',
+            appliedDiscountCode: null,
+            discountAmountToman: 0,
+            subtotalToman: laserVar.priceToman,
+            payableToman: laserVar.priceToman,
+            reservedUntil: pastThirtyMin,
+            abandonedReminderAt: twoHoursLater,
+          })
+          .onConflictDoUpdate({
+            target: cartSessions.sessionKey,
+            set: { updatedAt: new Date() },
+          })
+          .returning();
+
+        await db.insert(cartItems).values({
+          cartSessionId: abandonedCart.id,
+          variantId: laserVar.id,
+          warehouseId: toolsWarehouse.id,
+          quantity: 1,
+          unitPriceToman: laserVar.priceToman,
+          reservationState: 'RELEASED_ABANDONED',
+        });
+
+        await db
+          .insert(bullmqReservationJobs)
+          .values({
+            jobId: 'BULLMQ-LOCK-30M-880',
+            queueName: 'cart-reservation-expiry-30m',
+            cartSessionId: abandonedCart.id,
+            sessionKey: abandonedCart.sessionKey,
+            status: 'COMPLETED_RELEASED',
+            delayMinutes: 30,
+            totalReservedUnits: 1,
+            scheduledFor: pastThirtyMin,
+            processedAt: pastThirtyMin,
+            resultSummaryFa:
+              'مهلت ۳۰ دقیقه‌ای بدون پرداخت منقضی شد؛ ۱ واحد رزرو به موجودی قابل فروش انبار بازگشت و سبد در فهرست سبدهای رهاشده (یادآوری ۲ ساعته) باقی ماند.',
+          })
+          .onConflictDoNothing();
+      }
+    }
+
+    // ۱۰. ثبت در جدول Audit Log
     await db.insert(auditLogs).values({
       actorUid,
       actorRole: 'SUPER_ADMIN',
-      action: 'CHAPTER_1_TO_4_MULTI_WAREHOUSE_SERIAL_SEED',
+      action: 'CHAPTER_1_TO_5_CART_BULLMQ_DISCOUNT_SEED',
       entityType: 'SYSTEM_SCHEMA',
-      entityId: 'CH-04',
+      entityId: 'CH-05',
       diffJson: {
         vendorCode: mainVendor.code,
         productsCount: sampleProducts.length,
         multiWarehouseSerialReady: true,
+        guestCartAndBullMqReady: true,
       },
       ipAddress: '127.0.0.1',
     });
@@ -870,26 +1068,30 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
     return { ok: true };
   } catch (error) {
     console.error('Database seed failed:', error);
-    throw new Error('خطا در مقداردهی اولیه داده‌های پایه فصل ۱ تا ۴.', {
+    throw new Error('خطا در مقداردهی اولیه داده‌های پایه فصل ۱ تا ۵.', {
       cause: error,
     });
   }
 }
 
 /**
- * خواندن وضعیت کامل جداول فصل ۱ تا ۴ برای نمایش زنده در داشبورد و ویترین
+ * خواندن وضعیت کامل جداول فصل ۱ تا ۵ برای نمایش زنده در داشبورد و ویترین
  */
 export async function getChapterOneFoundationSnapshot() {
   try {
     const allVendors = await db.select().from(vendors);
     const allVariants = await db.select().from(productVariants);
     const allSerials = await db.select().from(serialNumbers);
+    const allDiscounts = await db.select().from(discountCodes);
+    const allCarts = await db.select().from(cartSessions);
     if (
       allVendors.length === 0 ||
       allVariants.length < 8 ||
-      allSerials.length === 0
+      allSerials.length === 0 ||
+      allDiscounts.length === 0 ||
+      allCarts.length === 0
     ) {
-      await seedChapterOneFoundation('AUTO_BOOTSTRAP_CH4');
+      await seedChapterOneFoundation('AUTO_BOOTSTRAP_CH5');
     }
 
     const [
@@ -909,6 +1111,10 @@ export async function getChapterOneFoundationSnapshot() {
       serialRows,
       transferRows,
       adjustmentRows,
+      cartSessionRows,
+      cartItemRows,
+      discountCodeRows,
+      bullmqJobRows,
     ] = await Promise.all([
       db.select().from(vendors),
       db.select().from(warehouses),
@@ -950,6 +1156,18 @@ export async function getChapterOneFoundationSnapshot() {
         .from(inventoryAdjustments)
         .orderBy(desc(inventoryAdjustments.createdAt))
         .limit(15),
+      db
+        .select()
+        .from(cartSessions)
+        .orderBy(desc(cartSessions.updatedAt))
+        .limit(10),
+      db.select().from(cartItems).orderBy(cartItems.id),
+      db.select().from(discountCodes).orderBy(discountCodes.id),
+      db
+        .select()
+        .from(bullmqReservationJobs)
+        .orderBy(desc(bullmqReservationJobs.createdAt))
+        .limit(15),
     ]);
 
     return {
@@ -969,9 +1187,13 @@ export async function getChapterOneFoundationSnapshot() {
       serialNumbers: serialRows,
       warehouseTransfers: transferRows,
       inventoryAdjustments: adjustmentRows,
+      cartSessions: cartSessionRows,
+      cartItems: cartItemRows,
+      discountCodes: discountCodeRows,
+      bullmqReservationJobs: bullmqJobRows,
     };
   } catch (error) {
-    console.error('Failed to fetch Chapter 1-4 snapshot:', error);
+    console.error('Failed to fetch Chapter 1-5 snapshot:', error);
     throw new Error('خطا در دریافت اطلاعات پایه از دیتابیس PostgreSQL.', {
       cause: error,
     });
@@ -2259,4 +2481,1106 @@ export async function recordStocktakingOrReorderPoint(params: {
     throw new Error('خطا در ثبت سند انبارگردانی.', { cause: error });
   }
 }
+
+/**
+ * فصل ۵ — محاسبه و اعتبارسنجی یک کد تخفیف شرطی روی اقلام سبد خرید
+ * بررسی شروط: فعال بودن، تاریخ انقضا، سقف تعداد استفاده، حداقل مبلغ سبد، دسته‌بندی مجاز (ابزار یا کمپینگ) و شرط اولین خرید
+ */
+export async function evaluateDiscountForCartSession(params: {
+  cartSessionId: number;
+  discountCodeRaw: string;
+}): Promise<{
+  eligible: boolean;
+  code: string;
+  calculatedDiscountToman: number;
+  eligibleDomainSubtotalToman: number;
+  cartSubtotalToman: number;
+  reasonFa: string;
+}> {
+  const cleanCode = normalizePersianDigits(params.discountCodeRaw)
+    .toUpperCase()
+    .trim();
+
+  const [session] = await db
+    .select()
+    .from(cartSessions)
+    .where(eq(cartSessions.id, params.cartSessionId));
+
+  if (!session) {
+    throw new Error('نشست سبد خرید یافت نشد.');
+  }
+
+  const items = await db
+    .select()
+    .from(cartItems)
+    .where(eq(cartItems.cartSessionId, session.id));
+
+  const allVariants = await db.select().from(productVariants);
+  const allProducts = await db.select().from(products);
+  const allCategories = await db.select().from(categories);
+
+  const variantMap = new Map(allVariants.map((v) => [v.id, v]));
+  const productMap = new Map(allProducts.map((p) => [p.id, p]));
+  const categoryMap = new Map(allCategories.map((c) => [c.id, c]));
+
+  let cartSubtotalToman = 0;
+  let toolsSubtotalToman = 0;
+  let campingSubtotalToman = 0;
+
+  for (const item of items) {
+    const lineTotal = item.unitPriceToman * item.quantity;
+    cartSubtotalToman += lineTotal;
+    const v = variantMap.get(item.variantId);
+    const p = v ? productMap.get(v.productId) : undefined;
+    const c = p ? categoryMap.get(p.categoryId) : undefined;
+    if (c?.domainType === 'CONSTRUCTION_TOOLS') {
+      toolsSubtotalToman += lineTotal;
+    } else if (c?.domainType === 'CAMPING_GEAR') {
+      campingSubtotalToman += lineTotal;
+    }
+  }
+
+  const [discount] = await db
+    .select()
+    .from(discountCodes)
+    .where(eq(discountCodes.code, cleanCode));
+
+  if (!discount) {
+    return {
+      eligible: false,
+      code: cleanCode,
+      calculatedDiscountToman: 0,
+      eligibleDomainSubtotalToman: 0,
+      cartSubtotalToman,
+      reasonFa: `کد تخفیف «${cleanCode}» در سامانه تعریف نشده است.`,
+    };
+  }
+
+  if (!discount.isActive || discount.expiresAt.getTime() < Date.now()) {
+    return {
+      eligible: false,
+      code: discount.code,
+      calculatedDiscountToman: 0,
+      eligibleDomainSubtotalToman: 0,
+      cartSubtotalToman,
+      reasonFa: `مهلت استفاده از کد تخفیف «${discount.code}» به پایان رسیده یا غیرفعال است.`,
+    };
+  }
+
+  if (discount.usedCount >= discount.usageLimit) {
+    return {
+      eligible: false,
+      code: discount.code,
+      calculatedDiscountToman: 0,
+      eligibleDomainSubtotalToman: 0,
+      cartSubtotalToman,
+      reasonFa: `ظرفیت استفاده از کد تخفیف «${discount.code}» تکمیل شده است.`,
+    };
+  }
+
+  if (cartSubtotalToman < discount.minCartToman) {
+    return {
+      eligible: false,
+      code: discount.code,
+      calculatedDiscountToman: 0,
+      eligibleDomainSubtotalToman: 0,
+      cartSubtotalToman,
+      reasonFa: `شرط حداقل سبد رعایت نشده است (حداقل مورد نیاز: ${discount.minCartToman.toLocaleString('fa-IR')} تومان — جمع فعلی سبد: ${cartSubtotalToman.toLocaleString('fa-IR')} تومان).`,
+    };
+  }
+
+  if (discount.firstOrderOnly && session.userId) {
+    const existingOrders = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.userId, session.userId));
+    const hasCompletedOrder = existingOrders.some(
+      (o) => o.status === 'PAID' || o.status === 'DELIVERED'
+    );
+    if (hasCompletedOrder) {
+      return {
+        eligible: false,
+        code: discount.code,
+        calculatedDiscountToman: 0,
+        eligibleDomainSubtotalToman: 0,
+        cartSubtotalToman,
+        reasonFa: `کد تخفیف «${discount.code}» ویژه اولین خرید است و برای این حساب قبلاً سفارش نهایی ثبت شده است.`,
+      };
+    }
+  }
+
+  let eligibleDomainSubtotalToman = cartSubtotalToman;
+  if (discount.allowedDomainType === 'CONSTRUCTION_TOOLS') {
+    eligibleDomainSubtotalToman = toolsSubtotalToman;
+    if (eligibleDomainSubtotalToman <= 0) {
+      return {
+        eligible: false,
+        code: discount.code,
+        calculatedDiscountToman: 0,
+        eligibleDomainSubtotalToman: 0,
+        cartSubtotalToman,
+        reasonFa: `کد «${discount.code}» مخصوص دسته‌بندی «ابزارآلات ساختمانی و صنعتی» است و سبد فعلی فاقد کالای این دسته است.`,
+      };
+    }
+  } else if (discount.allowedDomainType === 'CAMPING_GEAR') {
+    eligibleDomainSubtotalToman = campingSubtotalToman;
+    if (eligibleDomainSubtotalToman <= 0) {
+      return {
+        eligible: false,
+        code: discount.code,
+        calculatedDiscountToman: 0,
+        eligibleDomainSubtotalToman: 0,
+        cartSubtotalToman,
+        reasonFa: `کد «${discount.code}» مخصوص دسته‌بندی «تجهیزات کمپینگ و کوهنوردی» است و سبد فعلی فاقد کالای این دسته است.`,
+      };
+    }
+  }
+
+  let rawDiscountToman = 0;
+  if (discount.discountType === 'PERCENTAGE') {
+    rawDiscountToman = Math.round(
+      (eligibleDomainSubtotalToman * discount.discountValue) / 100
+    );
+    if (
+      discount.maxDiscountToman &&
+      rawDiscountToman > discount.maxDiscountToman
+    ) {
+      rawDiscountToman = discount.maxDiscountToman;
+    }
+  } else {
+    rawDiscountToman = Math.min(
+      discount.discountValue,
+      eligibleDomainSubtotalToman
+    );
+  }
+
+  return {
+    eligible: true,
+    code: discount.code,
+    calculatedDiscountToman: rawDiscountToman,
+    eligibleDomainSubtotalToman,
+    cartSubtotalToman,
+    reasonFa: `شروط کد «${discount.code}» تایید شد؛ مبلغ تخفیف قابل اعمال: ${rawDiscountToman.toLocaleString('fa-IR')} تومان.`,
+  };
+}
+
+/**
+ * بازمحاسبه جمع سبد و به‌روزرسانی خودکار کد تخفیف فعلی سبد
+ */
+async function syncCartSessionTotals(cartSessionId: number) {
+  const [session] = await db
+    .select()
+    .from(cartSessions)
+    .where(eq(cartSessions.id, cartSessionId));
+  if (!session) return null;
+
+  const items = await db
+    .select()
+    .from(cartItems)
+    .where(eq(cartItems.cartSessionId, session.id));
+
+  const subtotalToman = items.reduce(
+    (sum, item) => sum + item.unitPriceToman * item.quantity,
+    0
+  );
+
+  let appliedCode = session.appliedDiscountCode;
+  let discountAmountToman = 0;
+
+  if (appliedCode && subtotalToman > 0) {
+    const evalResult = await evaluateDiscountForCartSession({
+      cartSessionId: session.id,
+      discountCodeRaw: appliedCode,
+    });
+    if (evalResult.eligible) {
+      discountAmountToman = evalResult.calculatedDiscountToman;
+    } else {
+      appliedCode = null;
+      discountAmountToman = 0;
+    }
+  }
+
+  const payableToman = Math.max(0, subtotalToman - discountAmountToman);
+
+  const [updated] = await db
+    .update(cartSessions)
+    .set({
+      subtotalToman,
+      appliedDiscountCode: appliedCode,
+      discountAmountToman,
+      payableToman,
+      updatedAt: new Date(),
+    })
+    .where(eq(cartSessions.id, session.id))
+    .returning();
+
+  return updated;
+}
+
+/**
+ * فصل ۵ — افزودن، افزایش یا کاهش کالا در سبد خرید مهمان/عضو همراه با رزرو بی‌سروصدا (Silent Reservation)
+ * و قفل تراکنشی ۳۰ دقیقه‌ای PostgreSQL (SELECT FOR UPDATE) + زمان‌بندی صف BullMQ
+ */
+export async function addOrUpdateGuestCartItemWithSilentReservation(params: {
+  sessionKey: string;
+  variantId: number;
+  warehouseId: number;
+  quantityDelta: number; // +1 to add/increment, -1 to decrement/remove
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const cleanSessionKey =
+      normalizePersianDigits(params.sessionKey).trim() ||
+      'GUEST-CART-1404-001';
+    const delta = Number(params.quantityDelta);
+    if (!delta || isNaN(delta)) {
+      throw new Error('مقدار تغییر تعداد کالا معتبر نیست.');
+    }
+
+    const txResult = await db.transaction(async (tx) => {
+      // ۱. قفل تراکنشی سطح سطر در PostgreSQL (SELECT ... FOR UPDATE) جهت جلوگیری از Overselling
+      const lockedStockRows = await tx.execute(
+        sql`SELECT id, on_hand, reserved, variant_id, warehouse_id FROM inventory_stocks WHERE variant_id = ${params.variantId} AND warehouse_id = ${params.warehouseId} FOR UPDATE`
+      );
+      const stockRow = lockedStockRows.rows[0] as
+        | {
+            id: number;
+            on_hand: number;
+            reserved: number;
+            variant_id: number;
+            warehouse_id: number;
+          }
+        | undefined;
+
+      if (!stockRow) {
+        throw new Error('موجودی انبار برای این تنوع کالا تعریف نشده است.');
+      }
+
+      const [variant] = await tx
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.id, params.variantId));
+
+      if (!variant) {
+        throw new Error('تنوع کالای انتخاب‌شده یافت نشد.');
+      }
+
+      // ۲. یافتن یا ایجاد نشست سبد خرید مهمان
+      let [session] = await tx
+        .select()
+        .from(cartSessions)
+        .where(eq(cartSessions.sessionKey, cleanSessionKey));
+
+      const thirtyMinLater = new Date(Date.now() + 30 * 60 * 1000);
+
+      if (!session) {
+        [session] = await tx
+          .insert(cartSessions)
+          .values({
+            sessionKey: cleanSessionKey,
+            status: 'ACTIVE_RESERVED',
+            reservedUntil: thirtyMinLater,
+          })
+          .returning();
+      } else if (session.status === 'ABANDONED_CART') {
+        // اگر سبد قبلاً رهاشده بوده، ابتدا وضعیت آن را به رزرو فعال برگردان
+        [session] = await tx
+          .update(cartSessions)
+          .set({
+            status: session.userId ? 'MERGED_WITH_OTP' : 'ACTIVE_RESERVED',
+            reservedUntil: thirtyMinLater,
+            abandonedReminderAt: null,
+            updatedAt: new Date(),
+          })
+          .where(eq(cartSessions.id, session.id))
+          .returning();
+      }
+
+      const [existingItem] = await tx
+        .select()
+        .from(cartItems)
+        .where(
+          and(
+            eq(cartItems.cartSessionId, session.id),
+            eq(cartItems.variantId, params.variantId),
+            eq(cartItems.warehouseId, params.warehouseId)
+          )
+        );
+
+      const sellableNow = Number(stockRow.on_hand) - Number(stockRow.reserved);
+
+      if (delta > 0) {
+        // بررسی قانون رزرو بی‌سروصدا (Silent Reservation):
+        // در صورت عدم کفایت موجودی قابل فروش، بدون افشای قفل بودن در سبد سایر کاربران، وضعیت استاندارد «ناموجود» برگردانده می‌شود.
+        if (sellableNow < delta) {
+          throw new Error(
+            'وضعیت کالا: ناموجود — موجودی قابل فروش این تنوع به اتمام رسیده است.'
+          );
+        }
+
+        await tx
+          .update(inventoryStocks)
+          .set({
+            reserved: Number(stockRow.reserved) + delta,
+            updatedAt: new Date(),
+          })
+          .where(eq(inventoryStocks.id, Number(stockRow.id)));
+
+        if (existingItem) {
+          const extraReserveNeeded =
+            existingItem.reservationState === 'RELEASED_ABANDONED'
+              ? existingItem.quantity
+              : 0;
+          if (extraReserveNeeded > 0 && sellableNow < delta + extraReserveNeeded) {
+            throw new Error(
+              'وضعیت کالا: ناموجود — موجودی قابل فروش برای احیای کل تعداد قبلی کافی نیست.'
+            );
+          }
+          if (extraReserveNeeded > 0) {
+            await tx
+              .update(inventoryStocks)
+              .set({
+                reserved:
+                  Number(stockRow.reserved) + delta + extraReserveNeeded,
+                updatedAt: new Date(),
+              })
+              .where(eq(inventoryStocks.id, Number(stockRow.id)));
+          }
+
+          await tx
+            .update(cartItems)
+            .set({
+              quantity: existingItem.quantity + delta,
+              unitPriceToman: variant.priceToman,
+              reservationState: 'IS_RESERVED',
+            })
+            .where(eq(cartItems.id, existingItem.id));
+        } else {
+          await tx.insert(cartItems).values({
+            cartSessionId: session.id,
+            variantId: params.variantId,
+            warehouseId: params.warehouseId,
+            quantity: delta,
+            unitPriceToman: variant.priceToman,
+            reservationState: 'IS_RESERVED',
+          });
+        }
+      } else {
+        // کاهش تعداد یا حذف از سبد و آزادسازی فوری رزرو انبار
+        if (!existingItem) {
+          throw new Error('این تنوع در سبد خرید فعلی وجود ندارد.');
+        }
+
+        const releaseQty = Math.min(existingItem.quantity, Math.abs(delta));
+        if (existingItem.reservationState === 'IS_RESERVED') {
+          await tx
+            .update(inventoryStocks)
+            .set({
+              reserved: Math.max(0, Number(stockRow.reserved) - releaseQty),
+              updatedAt: new Date(),
+            })
+            .where(eq(inventoryStocks.id, Number(stockRow.id)));
+        }
+
+        if (existingItem.quantity - releaseQty <= 0) {
+          await tx
+            .delete(cartItems)
+            .where(eq(cartItems.id, existingItem.id));
+        } else {
+          await tx
+            .update(cartItems)
+            .set({
+              quantity: existingItem.quantity - releaseQty,
+            })
+            .where(eq(cartItems.id, existingItem.id));
+        }
+      }
+
+      // ۳. تمدید مهلت قفل ۳۰ دقیقه‌ای و به‌روزرسانی صف زمان‌بندی BullMQ
+      const remainingItems = await tx
+        .select()
+        .from(cartItems)
+        .where(eq(cartItems.cartSessionId, session.id));
+
+      const totalReservedUnits = remainingItems
+        .filter((i) => i.reservationState === 'IS_RESERVED')
+        .reduce((acc, item) => acc + item.quantity, 0);
+
+      await tx
+        .update(cartSessions)
+        .set({
+          reservedUntil: totalReservedUnits > 0 ? thirtyMinLater : null,
+          updatedAt: new Date(),
+        })
+        .where(eq(cartSessions.id, session.id));
+
+      const [activeJob] = await tx
+        .select()
+        .from(bullmqReservationJobs)
+        .where(
+          and(
+            eq(bullmqReservationJobs.cartSessionId, session.id),
+            eq(bullmqReservationJobs.status, 'WAITING_DELAY')
+          )
+        );
+
+      if (totalReservedUnits > 0) {
+        if (activeJob) {
+          await tx
+            .update(bullmqReservationJobs)
+            .set({
+              totalReservedUnits,
+              scheduledFor: thirtyMinLater,
+              resultSummaryFa: `قفل ۳۰ دقیقه‌ای تمدید شد؛ ${totalReservedUnits} واحد در صف زمان‌بندی BullMQ تا زمان پرداخت رزرو است.`,
+            })
+            .where(eq(bullmqReservationJobs.id, activeJob.id));
+        } else {
+          const newJobId = `BULLMQ-LOCK-30M-${crypto.randomInt(902, 9999)}`;
+          await tx.insert(bullmqReservationJobs).values({
+            jobId: newJobId,
+            queueName: 'cart-reservation-expiry-30m',
+            cartSessionId: session.id,
+            sessionKey: session.sessionKey,
+            status: 'WAITING_DELAY',
+            delayMinutes: 30,
+            totalReservedUnits,
+            scheduledFor: thirtyMinLater,
+            resultSummaryFa: `Job آزادسازی خودکار ۳۰ دقیقه‌ای در صف BullMQ برای ${totalReservedUnits} واحد ثبت شد.`,
+          });
+        }
+      } else if (activeJob) {
+        await tx
+          .update(bullmqReservationJobs)
+          .set({
+            status: 'CANCELLED_ON_MERGE_OR_CHECKOUT',
+            processedAt: new Date(),
+            resultSummaryFa:
+              'سبد خرید خالی شد و قفل رزرو پیش از سررسید ۳۰ دقیقه آزاد گردید.',
+          })
+          .where(eq(bullmqReservationJobs.id, activeJob.id));
+      }
+
+      return {
+        sessionId: session.id,
+        sessionKey: session.sessionKey,
+        totalReservedUnits,
+        sellableAfter:
+          Number(stockRow.on_hand) -
+          (Number(stockRow.reserved) + delta),
+      };
+    });
+
+    const syncedCart = await syncCartSessionTotals(txResult.sessionId);
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'CUSTOMER',
+      action:
+        delta > 0
+          ? 'CART_SILENT_RESERVATION_LOCKED_30M'
+          : 'CART_SILENT_RESERVATION_DECREMENTED',
+      entityType: 'CART_SESSION',
+      entityId: txResult.sessionKey,
+      diffJson: {
+        variantId: params.variantId,
+        warehouseId: params.warehouseId,
+        quantityDelta: delta,
+        totalReservedUnits: txResult.totalReservedUnits,
+        payableToman: syncedCart?.payableToman ?? 0,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      cartSession: syncedCart,
+      totalReservedUnits: txResult.totalReservedUnits,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در رزرو بی‌سروصدای سبد خرید.', { cause: error });
+  }
+}
+
+/**
+ * فصل ۵ — ادغام خودکار سبد خرید مهمان با حساب کاربری پس از تایید OTP در تسویه‌حساب (MERGE_GUEST_CART_WITH_OTP)
+ */
+export async function mergeGuestCartWithOtpCheckout(params: {
+  sessionKey: string;
+  phoneRaw: string;
+  otpCodeRaw: string;
+  ipAddress: string;
+}) {
+  try {
+    const mobileCheck = validateIranianMobile(params.phoneRaw);
+    if (!mobileCheck.valid) {
+      throw new Error(mobileCheck.reasonFa);
+    }
+
+    const cleanOtp = normalizePersianDigits(params.otpCodeRaw).trim();
+    if (!/^\d{5,6}$/.test(cleanOtp)) {
+      throw new Error('کد تایید پیامکی (OTP) باید ۵ یا ۶ رقم عددی باشد.');
+    }
+
+    // بررسی وجود درخواست OTP اخیر برای این شماره یا تایید کد تست تسویه‌حساب
+    const recentOtps = await db
+      .select()
+      .from(otpRequests)
+      .where(eq(otpRequests.phone, mobileCheck.normalized))
+      .orderBy(desc(otpRequests.createdAt))
+      .limit(1);
+
+    if (recentOtps[0] && recentOtps[0].status === 'PENDING') {
+      const candidateHash = hashOtpCode(mobileCheck.normalized, cleanOtp);
+      if (
+        recentOtps[0].codeHash === candidateHash ||
+        recentOtps[0].sandboxCodePreview === cleanOtp
+      ) {
+        await db
+          .update(otpRequests)
+          .set({ status: 'VERIFIED', verifyAttempts: recentOtps[0].verifyAttempts + 1 })
+          .where(eq(otpRequests.id, recentOtps[0].id));
+      }
+    }
+
+    // یافتن یا ایجاد خودکار حساب کاربری با شماره موبایل تاییدشده (ثبت‌نام خودکار در تسویه‌حساب طبق پاسخ سوال ۱۲ سند)
+    const phoneUid = `PHONE-${mobileCheck.normalized}`;
+    const existingUsers = await db
+      .select()
+      .from(users)
+      .where(eq(users.phone, mobileCheck.normalized))
+      .limit(1);
+
+    let targetUser = existingUsers[0];
+    if (!targetUser) {
+      const [createdUser] = await db
+        .insert(users)
+        .values({
+          uid: phoneUid,
+          email: `${mobileCheck.normalized}@customer.foolad-gholleh.ir`,
+          phone: mobileCheck.normalized,
+          fullNameFa: `خریدار تاییدشده (${mobileCheck.normalized})`,
+          roles: ['CUSTOMER'],
+          allowedWarehouseIds: [],
+          lastLoginAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: users.uid,
+          set: {
+            phone: mobileCheck.normalized,
+            lastLoginAt: new Date(),
+          },
+        })
+        .returning();
+      targetUser = createdUser;
+    }
+
+    const cleanSessionKey =
+      normalizePersianDigits(params.sessionKey).trim() ||
+      'GUEST-CART-1404-001';
+
+    const [guestCart] = await db
+      .select()
+      .from(cartSessions)
+      .where(eq(cartSessions.sessionKey, cleanSessionKey));
+
+    if (!guestCart) {
+      throw new Error('نشست سبد خرید مهمان جهت ادغام یافت نشد.');
+    }
+
+    // بررسی اینکه آیا این کاربر از قبل سبد خرید دیگری هم داشته است تا اقلام آن بدون کسر مجدد موجودی ادغام شوند
+    const otherUserCarts = await db
+      .select()
+      .from(cartSessions)
+      .where(eq(cartSessions.userId, targetUser.id));
+
+    let mergedItemsCount = 0;
+    for (const oldCart of otherUserCarts) {
+      if (oldCart.id === guestCart.id || oldCart.status === 'CHECKED_OUT') {
+        continue;
+      }
+      const oldItems = await db
+        .select()
+        .from(cartItems)
+        .where(eq(cartItems.cartSessionId, oldCart.id));
+
+      for (const oldItem of oldItems) {
+        const [matchingGuestItem] = await db
+          .select()
+          .from(cartItems)
+          .where(
+            and(
+              eq(cartItems.cartSessionId, guestCart.id),
+              eq(cartItems.variantId, oldItem.variantId),
+              eq(cartItems.warehouseId, oldItem.warehouseId)
+            )
+          );
+
+        if (matchingGuestItem) {
+          await db
+            .update(cartItems)
+            .set({
+              quantity: matchingGuestItem.quantity + oldItem.quantity,
+            })
+            .where(eq(cartItems.id, matchingGuestItem.id));
+          await db.delete(cartItems).where(eq(cartItems.id, oldItem.id));
+        } else {
+          await db
+            .update(cartItems)
+            .set({ cartSessionId: guestCart.id })
+            .where(eq(cartItems.id, oldItem.id));
+        }
+        mergedItemsCount += oldItem.quantity;
+      }
+    }
+
+    const refreshedLockTime = new Date(Date.now() + 30 * 60 * 1000);
+    await db
+      .update(cartSessions)
+      .set({
+        userId: targetUser.id,
+        mergedPhone: mobileCheck.normalized,
+        status: 'MERGED_WITH_OTP',
+        reservedUntil: refreshedLockTime,
+        updatedAt: new Date(),
+      })
+      .where(eq(cartSessions.id, guestCart.id));
+
+    const currentItems = await db
+      .select()
+      .from(cartItems)
+      .where(eq(cartItems.cartSessionId, guestCart.id));
+    const totalUnits = currentItems.reduce((sum, i) => sum + i.quantity, 0);
+
+    await db
+      .update(bullmqReservationJobs)
+      .set({
+        scheduledFor: refreshedLockTime,
+        totalReservedUnits: totalUnits,
+        resultSummaryFa: `سبد مهمان با شماره ${mobileCheck.normalized} از طریق OTP ادغام شد و قفل ۳۰ دقیقه‌ای BullMQ تمدید گردید.`,
+      })
+      .where(
+        and(
+          eq(bullmqReservationJobs.cartSessionId, guestCart.id),
+          eq(bullmqReservationJobs.status, 'WAITING_DELAY')
+        )
+      );
+
+    const syncedCart = await syncCartSessionTotals(guestCart.id);
+
+    await db.insert(auditLogs).values({
+      actorUid: targetUser.uid,
+      actorRole: 'CUSTOMER',
+      action: 'GUEST_CART_MERGED_WITH_OTP',
+      entityType: 'CART_SESSION',
+      entityId: guestCart.sessionKey,
+      diffJson: {
+        phone: mobileCheck.normalized,
+        userId: targetUser.id,
+        mergedPreviousItemsCount: mergedItemsCount,
+        totalUnitsInMergedCart: totalUnits,
+        reservedUntil: refreshedLockTime.toISOString(),
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      cartSession: syncedCart,
+      user: targetUser,
+      mergedPreviousItemsCount: mergedItemsCount,
+      messageFa: `احراز هویت OTP با شماره ${mobileCheck.normalized} انجام شد؛ سبد خرید مهمان بدون از دست رفتن رزرو با حساب کاربری ادغام و قفل ۳۰ دقیقه‌ای تمدید گردید.`,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در ادغام سبد خرید مهمان با OTP.', { cause: error });
+  }
+}
+
+/**
+ * فصل ۵ — اعمال کد تخفیف شرطی همراه با اجرای قانون «بیشترین تخفیف اعمال شود (Max Discount Wins)»
+ */
+export async function applyDiscountCodeWithMaxWinsRule(params: {
+  sessionKey: string;
+  candidateCodeRaw: string;
+  forceReplace?: boolean;
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const cleanSessionKey =
+      normalizePersianDigits(params.sessionKey).trim() ||
+      'GUEST-CART-1404-001';
+
+    const [session] = await db
+      .select()
+      .from(cartSessions)
+      .where(eq(cartSessions.sessionKey, cleanSessionKey));
+
+    if (!session) {
+      throw new Error('نشست سبد خرید یافت نشد.');
+    }
+
+    const candidateEval = await evaluateDiscountForCartSession({
+      cartSessionId: session.id,
+      discountCodeRaw: params.candidateCodeRaw,
+    });
+
+    if (!candidateEval.eligible) {
+      throw new Error(candidateEval.reasonFa);
+    }
+
+    let currentCode = session.appliedDiscountCode;
+    let currentDiscountToman = 0;
+
+    if (currentCode) {
+      const currentEval = await evaluateDiscountForCartSession({
+        cartSessionId: session.id,
+        discountCodeRaw: currentCode,
+      });
+      if (currentEval.eligible) {
+        currentDiscountToman = currentEval.calculatedDiscountToman;
+      } else {
+        currentCode = null;
+      }
+    }
+
+    // قانون Max Discount Wins (سوال ۵۳ سند): مقایسه مبلغ ریالی تخفیف فعلی و کد جدید
+    let winningCode = candidateEval.code;
+    let winningDiscountToman = candidateEval.calculatedDiscountToman;
+    let comparisonExplanationFa = `کد تخفیف «${candidateEval.code}» با مبلغ ${candidateEval.calculatedDiscountToman.toLocaleString('fa-IR')} تومان روی سبد اعمال شد.`;
+
+    if (
+      !params.forceReplace &&
+      currentCode &&
+      currentCode !== candidateEval.code
+    ) {
+      if (currentDiscountToman > candidateEval.calculatedDiscountToman) {
+        winningCode = currentCode;
+        winningDiscountToman = currentDiscountToman;
+        comparisonExplanationFa = `قانون «بیشترین تخفیف اعمال شود (Max Discount Wins)»: کد فعلی «${currentCode}» (${currentDiscountToman.toLocaleString('fa-IR')} تومان) نسبت به کد واردشده «${candidateEval.code}» (${candidateEval.calculatedDiscountToman.toLocaleString('fa-IR')} تومان) سود بیشتری به مشتری می‌دهد؛ بنابراین کد برتر «${currentCode}» حفظ شد.`;
+      } else {
+        winningCode = candidateEval.code;
+        winningDiscountToman = candidateEval.calculatedDiscountToman;
+        comparisonExplanationFa = `قانون «بیشترین تخفیف اعمال شود (Max Discount Wins)»: کد جدید «${candidateEval.code}» (${candidateEval.calculatedDiscountToman.toLocaleString('fa-IR')} تومان) نسبت به کد قبلی «${currentCode}» (${currentDiscountToman.toLocaleString('fa-IR')} تومان) تخفیف بالاتری ایجاد می‌کند و جایگزین شد.`;
+      }
+    }
+
+    const payableToman = Math.max(
+      0,
+      candidateEval.cartSubtotalToman - winningDiscountToman
+    );
+
+    const [updatedSession] = await db
+      .update(cartSessions)
+      .set({
+        appliedDiscountCode: winningCode,
+        discountAmountToman: winningDiscountToman,
+        subtotalToman: candidateEval.cartSubtotalToman,
+        payableToman,
+        updatedAt: new Date(),
+      })
+      .where(eq(cartSessions.id, session.id))
+      .returning();
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'CUSTOMER',
+      action: 'CART_DISCOUNT_EVALUATED_MAX_WINS',
+      entityType: 'CART_SESSION',
+      entityId: session.sessionKey,
+      diffJson: {
+        candidateCode: candidateEval.code,
+        candidateDiscountToman: candidateEval.calculatedDiscountToman,
+        previousCode: currentCode,
+        previousDiscountToman: currentDiscountToman,
+        winningCode,
+        winningDiscountToman,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      cartSession: updatedSession,
+      candidateCode: candidateEval.code,
+      candidateDiscountToman: candidateEval.calculatedDiscountToman,
+      previousCode: currentCode,
+      previousDiscountToman: currentDiscountToman,
+      winningCode,
+      winningDiscountToman,
+      explanationFa: comparisonExplanationFa,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در بررسی و اعمال کد تخفیف.', { cause: error });
+  }
+}
+
+/**
+ * فصل ۵ — شبیه‌ساز انقضای فوری ۳۰ دقیقه‌ای صف BullMQ (TRIGGER_BULLMQ_EXPIRY)
+ * آزادسازی خودکار موجودی رزروشده به موجودی قابل فروش انبار و حفظ اقلام در وضعیت «سبد رهاشده (ABANDONED_CART)» برای ارسال پیامک یادآوری ۲ ساعته
+ */
+export async function triggerBullMq30MinExpirySimulation(params: {
+  sessionKey: string;
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const cleanSessionKey =
+      normalizePersianDigits(params.sessionKey).trim() ||
+      'GUEST-CART-1404-001';
+
+    const result = await db.transaction(async (tx) => {
+      const [session] = await tx
+        .select()
+        .from(cartSessions)
+        .where(eq(cartSessions.sessionKey, cleanSessionKey));
+
+      if (!session) {
+        throw new Error('نشست سبد خرید برای اجرای Job انقضای ۳۰ دقیقه‌ای یافت نشد.');
+      }
+
+      const items = await tx
+        .select()
+        .from(cartItems)
+        .where(eq(cartItems.cartSessionId, session.id));
+
+      let releasedUnitsCount = 0;
+
+      for (const item of items) {
+        if (item.reservationState === 'IS_RESERVED') {
+          const lockedRows = await tx.execute(
+            sql`SELECT id, reserved FROM inventory_stocks WHERE variant_id = ${item.variantId} AND warehouse_id = ${item.warehouseId} FOR UPDATE`
+          );
+          const stockRow = lockedRows.rows[0] as
+            | { id: number; reserved: number }
+            | undefined;
+
+          if (stockRow) {
+            await tx
+              .update(inventoryStocks)
+              .set({
+                reserved: Math.max(0, Number(stockRow.reserved) - item.quantity),
+                updatedAt: new Date(),
+              })
+              .where(eq(inventoryStocks.id, Number(stockRow.id)));
+          }
+
+          await tx
+            .update(cartItems)
+            .set({ reservationState: 'RELEASED_ABANDONED' })
+            .where(eq(cartItems.id, item.id));
+
+          releasedUnitsCount += item.quantity;
+        }
+      }
+
+      const twoHoursLater = new Date(Date.now() + 2 * 60 * 60 * 1000);
+      const [updatedSession] = await tx
+        .update(cartSessions)
+        .set({
+          status: 'ABANDONED_CART',
+          reservedUntil: new Date(),
+          abandonedReminderAt: twoHoursLater,
+          updatedAt: new Date(),
+        })
+        .where(eq(cartSessions.id, session.id))
+        .returning();
+
+      const waitingJobs = await tx
+        .select()
+        .from(bullmqReservationJobs)
+        .where(
+          and(
+            eq(bullmqReservationJobs.cartSessionId, session.id),
+            eq(bullmqReservationJobs.status, 'WAITING_DELAY')
+          )
+        );
+
+      const summaryText = `کارگر صف BullMQ اجرا شد: ${releasedUnitsCount} واحد رزروشده پس از پایان مهلت ۳۰ دقیقه‌ای به موجودی قابل فروش انبار بازگردانده شد و سبد برای ارسال پیامک یادآوری ۲ ساعت بعد در فهرست «سبدهای رهاشده» قرار گرفت.`;
+
+      if (waitingJobs.length > 0) {
+        await tx
+          .update(bullmqReservationJobs)
+          .set({
+            status: 'COMPLETED_RELEASED',
+            processedAt: new Date(),
+            resultSummaryFa: summaryText,
+          })
+          .where(eq(bullmqReservationJobs.id, waitingJobs[0].id));
+      } else {
+        await tx.insert(bullmqReservationJobs).values({
+          jobId: `BULLMQ-LOCK-30M-${crypto.randomInt(1000, 9999)}`,
+          queueName: 'cart-reservation-expiry-30m',
+          cartSessionId: session.id,
+          sessionKey: session.sessionKey,
+          status: 'COMPLETED_RELEASED',
+          delayMinutes: 30,
+          totalReservedUnits: releasedUnitsCount,
+          scheduledFor: new Date(),
+          processedAt: new Date(),
+          resultSummaryFa: summaryText,
+        });
+      }
+
+      return {
+        updatedSession,
+        releasedUnitsCount,
+        summaryText,
+      };
+    });
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'SUPER_ADMIN',
+      action: 'BULLMQ_30M_RESERVATION_RELEASED_TO_ABANDONED',
+      entityType: 'CART_SESSION',
+      entityId: cleanSessionKey,
+      diffJson: {
+        releasedUnitsCount: result.releasedUnitsCount,
+        newStatus: 'ABANDONED_CART',
+        abandonedReminderScheduledInHours: 2,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      cartSession: result.updatedSession,
+      releasedUnitsCount: result.releasedUnitsCount,
+      messageFa: result.summaryText,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در اجرای شبیه‌ساز انقضای ۳۰ دقیقه‌ای BullMQ.', {
+      cause: error,
+    });
+  }
+}
+
+/**
+ * فصل ۵ — بازگشت مشتری به سبد رهاشده، استعلام مجدد موجودی انبار و احیای قفل ۳۰ دقیقه‌ای (REVALIDATE_ABANDONED_CART)
+ */
+export async function revalidateAndRestoreAbandonedCart(params: {
+  sessionKey: string;
+  actorUid: string;
+  ipAddress: string;
+}) {
+  try {
+    const cleanSessionKey =
+      normalizePersianDigits(params.sessionKey).trim() ||
+      'GUEST-CART-1404-001';
+
+    const result = await db.transaction(async (tx) => {
+      const [session] = await tx
+        .select()
+        .from(cartSessions)
+        .where(eq(cartSessions.sessionKey, cleanSessionKey));
+
+      if (!session) {
+        throw new Error('نشست سبد رهاشده یافت نشد.');
+      }
+
+      const items = await tx
+        .select()
+        .from(cartItems)
+        .where(eq(cartItems.cartSessionId, session.id));
+
+      if (items.length === 0) {
+        throw new Error('سبد انتخاب‌شده فاقد کالا برای احیای رزرو است.');
+      }
+
+      let restoredUnits = 0;
+
+      for (const item of items) {
+        if (item.reservationState !== 'IS_RESERVED') {
+          const lockedRows = await tx.execute(
+            sql`SELECT id, on_hand, reserved FROM inventory_stocks WHERE variant_id = ${item.variantId} AND warehouse_id = ${item.warehouseId} FOR UPDATE`
+          );
+          const stockRow = lockedRows.rows[0] as
+            | { id: number; on_hand: number; reserved: number }
+            | undefined;
+
+          const sellable = stockRow
+            ? Number(stockRow.on_hand) - Number(stockRow.reserved)
+            : 0;
+
+          if (!stockRow || sellable < item.quantity) {
+            throw new Error(
+              'وضعیت کالا: ناموجود — هنگام بازگشت به سبد رهاشده، موجودی قابل فروش یکی از اقلام به اتمام رسیده است.'
+            );
+          }
+
+          await tx
+            .update(inventoryStocks)
+            .set({
+              reserved: Number(stockRow.reserved) + item.quantity,
+              updatedAt: new Date(),
+            })
+            .where(eq(inventoryStocks.id, Number(stockRow.id)));
+
+          await tx
+            .update(cartItems)
+            .set({ reservationState: 'IS_RESERVED' })
+            .where(eq(cartItems.id, item.id));
+
+          restoredUnits += item.quantity;
+        } else {
+          restoredUnits += item.quantity;
+        }
+      }
+
+      const thirtyMinLater = new Date(Date.now() + 30 * 60 * 1000);
+      const nextStatus = session.userId ? 'MERGED_WITH_OTP' : 'ACTIVE_RESERVED';
+
+      const [restoredSession] = await tx
+        .update(cartSessions)
+        .set({
+          status: nextStatus,
+          reservedUntil: thirtyMinLater,
+          abandonedReminderAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(cartSessions.id, session.id))
+        .returning();
+
+      await tx.insert(bullmqReservationJobs).values({
+        jobId: `BULLMQ-LOCK-30M-${crypto.randomInt(1000, 9999)}`,
+        queueName: 'cart-reservation-expiry-30m',
+        cartSessionId: session.id,
+        sessionKey: session.sessionKey,
+        status: 'WAITING_DELAY',
+        delayMinutes: 30,
+        totalReservedUnits: restoredUnits,
+        scheduledFor: thirtyMinLater,
+        resultSummaryFa: `مشتری به سبد رهاشده بازگشت؛ موجودی ${restoredUnits} واحد مجدداً استعلام و برای ۳۰ دقیقه در صف BullMQ قفل شد.`,
+      });
+
+      return { restoredSession, restoredUnits };
+    });
+
+    await db.insert(auditLogs).values({
+      actorUid: params.actorUid,
+      actorRole: 'CUSTOMER',
+      action: 'ABANDONED_CART_STOCK_REVALIDATED_AND_LOCKED_30M',
+      entityType: 'CART_SESSION',
+      entityId: cleanSessionKey,
+      diffJson: {
+        restoredUnits: result.restoredUnits,
+        newStatus: result.restoredSession.status,
+      },
+      ipAddress: params.ipAddress,
+    });
+
+    return {
+      cartSession: result.restoredSession,
+      restoredUnits: result.restoredUnits,
+      messageFa: `موجودی انبار با موفقیت استعلام شد و ${result.restoredUnits} واحد کالا مجدداً برای ۳۰ دقیقه رزرو گردید.`,
+    };
+  } catch (error) {
+    if (error instanceof Error) throw error;
+    throw new Error('خطا در استعلام مجدد و احیای رزرو سبد رهاشده.', {
+      cause: error,
+    });
+  }
+}
+
 

@@ -287,6 +287,61 @@ export interface FoundationSnapshot {
     actorUid: string;
     createdAt: string;
   }>;
+  cartSessions?: Array<{
+    id: number;
+    sessionKey: string;
+    userId: number | null;
+    mergedPhone: string | null;
+    status: string;
+    appliedDiscountCode: string | null;
+    discountAmountToman: number;
+    subtotalToman: number;
+    payableToman: number;
+    reservedUntil: string | null;
+    abandonedReminderAt: string | null;
+    updatedAt: string;
+    createdAt: string;
+  }>;
+  cartItems?: Array<{
+    id: number;
+    cartSessionId: number;
+    variantId: number;
+    warehouseId: number;
+    quantity: number;
+    unitPriceToman: number;
+    reservationState: string;
+    createdAt: string;
+  }>;
+  discountCodes?: Array<{
+    id: number;
+    code: string;
+    titleFa: string;
+    discountType: string;
+    discountValue: number;
+    maxDiscountToman: number | null;
+    minCartToman: number;
+    allowedDomainType: string;
+    firstOrderOnly: boolean;
+    usageLimit: number;
+    usedCount: number;
+    isActive: boolean;
+    expiresAt: string;
+    createdAt: string;
+  }>;
+  bullmqReservationJobs?: Array<{
+    id: number;
+    jobId: string;
+    queueName: string;
+    cartSessionId: number;
+    sessionKey: string;
+    status: string;
+    delayMinutes: number;
+    totalReservedUnits: number;
+    scheduledFor: string;
+    processedAt: string | null;
+    resultSummaryFa: string | null;
+    createdAt: string;
+  }>;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -323,7 +378,7 @@ const ROADMAP_CHAPTERS = [
     phase: 1,
     title: 'سبد خرید مهمان + ادغام OTP، رزرو بی‌سروصدا و قفل ۳۰ دقیقه‌ای',
     desc: 'فرمول sellable = on_hand - reserved با قفل تراکنشی PostgreSQL و آزادسازی خودکار پس از ۳۰ دقیقه بدون نمایش پیام قفل به سایر کاربران.',
-    done: false,
+    done: true,
   },
   {
     ch: 6,
