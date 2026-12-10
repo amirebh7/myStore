@@ -106,7 +106,16 @@ export default function ChapterTenLaunchOpsHub({
 
   // فرم تست هم‌زمانی
   const effectiveVariantOptions = useMemo<ChapterTenVariantOption[]>(() => {
-    if (variantOptions.length > 0) return variantOptions;
+    if (variantOptions.length > 0) {
+      const seen = new Map<string, ChapterTenVariantOption>();
+      for (const opt of variantOptions) {
+        const key = `${opt.id}:${opt.warehouseId}`;
+        if (!seen.has(key)) {
+          seen.set(key, { ...opt });
+        }
+      }
+      return Array.from(seen.values());
+    }
     return [
       {
         id: 1,

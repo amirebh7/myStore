@@ -73,9 +73,11 @@ import {
 import ChapterTenLaunchOpsHub, {
   type ChapterTenVariantOption,
 } from './ChapterTenLaunchOpsHub.tsx';
+import ChapterElevenPricingHub from './ChapterElevenPricingHub.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import FloatingSupportWidget from './FloatingSupportWidget.tsx';
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
+import type { ChapterElevenPricingSnapshot } from '../lib/pricing/currency-pricing-engine.ts';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -527,6 +529,58 @@ export interface FoundationSnapshot {
     summaryFa: string;
     createdAt: string;
   }>;
+  productReviews?: Array<{
+    id: number;
+    reviewCode: string;
+    productId: number;
+    authorNameFa: string;
+    authorPhone?: string | null;
+    isVerifiedBuyer: boolean;
+    overallRating: number;
+    buildQualityRating: number;
+    valueForMoneyRating: number;
+    ergonomicsDurabilityRating: number;
+    titleFa: string;
+    bodyFa: string;
+    prosJson: string[];
+    consJson: string[];
+    helpfulCount: number;
+    status: string;
+    moderatedByUid?: string | null;
+    moderationNoteFa?: string | null;
+    createdAt: string;
+  }>;
+  productQuestions?: Array<{
+    id: number;
+    questionCode: string;
+    productId: number;
+    askerNameFa: string;
+    questionFa: string;
+    answerFa: string | null;
+    answeredByNameFa: string | null;
+    answeredByUid: string | null;
+    status: string;
+    createdAt: string;
+    answeredAt: string | null;
+  }>;
+  blogPosts?: Array<{
+    id: number;
+    slug: string;
+    titleFa: string;
+    categoryFa: string;
+    excerptFa: string;
+    contentParagraphsJson: string[];
+    metaTitleFa: string;
+    metaDescriptionFa: string;
+    focusKeywordFa: string;
+    readingTimeMinutes: number;
+    relatedProductIdsJson: number[];
+    authorNameFa: string;
+    authorUid: string;
+    status: string;
+    publishedAt: string;
+    updatedAt: string;
+  }>;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -598,14 +652,14 @@ const ROADMAP_CHAPTERS = [
     phase: 1,
     title: 'تست هم‌زمانی، بکاپ خودکار مستقل، چت آنلاین/واتساپ و مجوزهای اینماد/شامد',
     desc: 'تست بار روی رزرو موجودی، سیاست بکاپ‌گیری روی فضای ابری مجزا و آماده‌سازی کامل برای لانچ رسمی فاز اول.',
-    done: false,
+    done: true,
   },
   {
     ch: 11,
     phase: 2,
     title: 'موتور قیمت‌گذاری ارزی، ربات تلگرام (Excel/CSV)، پیش‌نویس مدیر و کف سود',
     desc: 'دریافت نرخ ارز از API یا دستی، خواندن لیست قیمت از ربات تلگرام، ایجاد پیش‌نویس (Human-in-the-Loop)، رندسازی هوشمند و قفل کف سود.',
-    done: false,
+    done: true,
   },
   {
     ch: 12,
@@ -661,9 +715,11 @@ const ROADMAP_CHAPTERS = [
 export default function ChapterOneWorkspace({
   initialSnapshot,
   initialLaunchOps = null,
+  initialPricingEngine = null,
 }: {
   initialSnapshot: FoundationSnapshot;
   initialLaunchOps?: ChapterTenLaunchSnapshot | null;
+  initialPricingEngine?: ChapterElevenPricingSnapshot | null;
 }) {
   const [snapshot, setSnapshot] = useState<FoundationSnapshot>(initialSnapshot);
   const [launchOps, setLaunchOps] = useState<ChapterTenLaunchSnapshot | null>(
@@ -681,23 +737,32 @@ export default function ChapterOneWorkspace({
     const productById = new Map(snapshot.products.map((p) => [p.id, p]));
     const variantById = new Map(snapshot.variants.map((v) => [v.id, v]));
     const warehouseById = new Map(snapshot.warehouses.map((w) => [w.id, w]));
+    const deduped = new Map<string, ChapterTenVariantOption>();
 
-    return snapshot.stocks
-      .map((st) => {
-        const variant = variantById.get(st.variantId);
-        const warehouse = warehouseById.get(st.warehouseId);
-        if (!variant || !warehouse) return null;
+    for (const st of snapshot.stocks) {
+      const variant = variantById.get(st.variantId);
+      const warehouse = warehouseById.get(st.warehouseId);
+      if (!variant || !warehouse) continue;
+
+      const key = `${variant.id}:${warehouse.id}`;
+      const sellable = Math.max(0, st.onHand - st.reserved);
+      const existing = deduped.get(key);
+      if (existing) {
+        existing.sellable += sellable;
+      } else {
         const product = productById.get(variant.productId);
-        return {
+        deduped.set(key, {
           id: variant.id,
           sku: variant.sku,
           productTitleFa: product?.titleFa || variant.sku,
           warehouseId: warehouse.id,
           warehouseNameFa: warehouse.nameFa,
-          sellable: Math.max(0, st.onHand - st.reserved),
-        };
-      })
-      .filter((item): item is ChapterTenVariantOption => item !== null);
+          sellable,
+        });
+      }
+    }
+
+    return Array.from(deduped.values());
   }, [snapshot.products, snapshot.stocks, snapshot.variants, snapshot.warehouses]);
 
   const handleTriggerPrintJob = useCallback((payload: ActivePrintPayload) => {
@@ -2233,22 +2298,22 @@ export default function ChapterOneWorkspace({
             ویترین فروشگاه
           </a>
           <a
-            href="#chapter-8-hub"
+            href="#chapter-11-hub"
             className="text-blue-600 font-semibold hover:text-blue-700 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۸: پنل ادمین و چاپ A5/A4
+            فصل ۱۱: موتور قیمت‌گذاری ارزی
           </a>
           <a
-            href="#chapter-7-hub"
+            href="#launch-ops"
             className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۷: مرجوعی و کیف پول
+            فصل ۱۰: عملیات لانچ و بکاپ
           </a>
           <a
-            href="#chapter-6-hub"
+            href="#chapter-8-hub"
             className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
           >
-            فصل ۶: ارسال و شاپرک
+            فصل ۸: پنل ادمین و چاپ
           </a>
           <a
             href="#roadmap"
@@ -2867,6 +2932,29 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 11 HUB: Currency Pricing Engine (USD/EUR/AED/CNY), Telegram Bot & Excel/CSV Import, Manager Draft Approval & Hard Floor-Margin Lock */}
+        <ChapterElevenPricingHub
+          initialPricing={initialPricingEngine}
+          staffOptions={(snapshot.users || []).map((u) => ({
+            uid: u.uid,
+            fullNameFa: u.fullNameFa || u.email,
+            roles: u.roles || [],
+          }))}
+          sampleSkus={snapshot.variants.map((v) => v.sku)}
+          onActionMessage={setActionMessage}
+          onCatalogPricesPublished={async () => {
+            try {
+              const res = await fetch('/api/foundation', { cache: 'no-store' });
+              if (res.ok) {
+                const json = await res.json();
+                if (json.snapshot) setSnapshot(json.snapshot);
+              }
+            } catch {
+              // Ignore silent refresh error
+            }
+          }}
+        />
 
         {/* CHAPTER 10 HUB: Atomic Concurrency Test, AES-256-GCM Encrypted Backups, Enamad/Samandehi Trust Seals & SSR Legal Pages */}
         <div id="launch-ops" className="scroll-mt-24">

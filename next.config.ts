@@ -3,9 +3,6 @@ import type {NextConfig} from 'next';
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   productionBrowserSourceMaps: false,
-  experimental: {
-    webpackMemoryOptimizations: true,
-  },
   eslint: {
     ignoreDuringBuilds: true,
   },
@@ -24,6 +21,11 @@ const nextConfig: NextConfig = {
     ],
   },
   output: 'standalone',
+  experimental: {
+    webpackMemoryOptimizations: true,
+    webpackBuildWorker: false,
+    cpus: 1,
+  },
   transpilePackages: ['motion'],
   webpack: (config, {dev}) => {
     // HMR is disabled in AI Studio via DISABLE_HMR env var.

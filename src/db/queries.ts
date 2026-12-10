@@ -6,6 +6,7 @@ import {
   apiIrVerifications,
   auditLogs,
   authSessions,
+  blogPosts,
   bullmqReservationJobs,
   cartItems,
   cartSessions,
@@ -19,6 +20,8 @@ import {
   paymentTransactions,
   priceInquiries,
   printTemplates,
+  productQuestions,
+  productReviews,
   products,
   productVariants,
   rmaRequests,
@@ -33,6 +36,9 @@ import {
 } from './schema.ts';
 import { seedChapterSevenFoundation } from './chapter7-queries.ts';
 import { seedChapterEightFoundation } from './chapter8-queries.ts';
+import { seedChapterNineFoundation } from './chapter9-queries.ts';
+import { seedChapterTenFoundation } from './chapter10-queries.ts';
+import { seedChapterElevenFoundation } from './chapter11-queries.ts';
 import {
   normalizePersianDigits,
   validateIranianMobile,
@@ -1191,13 +1197,22 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
     // ۹.۸. داده‌های نمونه فصل ۸ (قالب‌های چاپ A5/A4 با فونت قابل تغییر، سفارش‌های چندروزه و گزارش‌های مدیریت)
     await seedChapterEightFoundation();
 
+    // ۹.۹. داده‌های نمونه فصل ۹ (نظرات چندمعیاره، پرسش‌وپاسخ و مقالات سئومحور وبلاگ)
+    await seedChapterNineFoundation();
+
+    // ۹.۱۰. داده‌های نمونه فصل ۱۰ (تست هم‌زمانی، بکاپ خودکار مستقل، چت آنلاین، صفحات قانونی و اینماد/شامد)
+    await seedChapterTenFoundation();
+
+    // ۹.۱۱. داده‌های نمونه فصل ۱۱ (موتور قیمت‌گذاری ارزی، ربات تلگرام، پیش‌نویس مدیر و قفل کف سود)
+    await seedChapterElevenFoundation();
+
     // ۱۰. ثبت در جدول Audit Log
     await db.insert(auditLogs).values({
       actorUid,
       actorRole: 'SUPER_ADMIN',
-      action: 'CHAPTER_1_TO_8_ADMIN_PRINT_REPORTS_SEED',
+      action: 'CHAPTER_1_TO_10_LAUNCH_READY_SEED',
       entityType: 'SYSTEM_SCHEMA',
-      entityId: 'CH-08',
+      entityId: 'CH-10',
       diffJson: {
         vendorCode: mainVendor.code,
         productsCount: sampleProducts.length,
@@ -1206,6 +1221,8 @@ export async function seedChapterOneFoundation(actorUid = 'SYSTEM_BOOTSTRAP') {
         shippingShaparakSmsReady: true,
         rmaWalletApiIrReady: true,
         adminPrintAndExcelReady: true,
+        seoReviewsBlogFeedsReady: true,
+        launchConcurrencyBackupChatLegalReady: true,
       },
       ipAddress: '127.0.0.1',
     });
@@ -1246,12 +1263,18 @@ export async function getChapterOneFoundationSnapshot() {
         existingApiIr,
         existingTemplates,
         existingExports,
+        existingReviews,
+        existingQuestions,
+        existingPosts,
       ] = await Promise.all([
         db.select().from(rmaRequests).limit(1),
         db.select().from(walletTransactions).limit(1),
         db.select().from(apiIrVerifications).limit(1),
         db.select().from(printTemplates).limit(2),
         db.select().from(adminReportExports).limit(1),
+        db.select().from(productReviews).limit(1),
+        db.select().from(productQuestions).limit(1),
+        db.select().from(blogPosts).limit(1),
       ]);
       if (
         existingRma.length === 0 ||
@@ -1262,6 +1285,13 @@ export async function getChapterOneFoundationSnapshot() {
       }
       if (existingTemplates.length < 2 || existingExports.length === 0) {
         await seedChapterEightFoundation();
+      }
+      if (
+        existingReviews.length === 0 ||
+        existingQuestions.length === 0 ||
+        existingPosts.length === 0
+      ) {
+        await seedChapterNineFoundation();
       }
     }
 
@@ -1294,6 +1324,9 @@ export async function getChapterOneFoundationSnapshot() {
       apiIrVerificationRows,
       printTemplateRows,
       adminReportExportRows,
+      productReviewRows,
+      productQuestionRows,
+      blogPostRows,
     ] = await Promise.all([
       db.select().from(vendors),
       db.select().from(warehouses),
@@ -1379,6 +1412,21 @@ export async function getChapterOneFoundationSnapshot() {
         .from(adminReportExports)
         .orderBy(desc(adminReportExports.createdAt))
         .limit(20),
+      db
+        .select()
+        .from(productReviews)
+        .orderBy(desc(productReviews.createdAt))
+        .limit(30),
+      db
+        .select()
+        .from(productQuestions)
+        .orderBy(desc(productQuestions.createdAt))
+        .limit(30),
+      db
+        .select()
+        .from(blogPosts)
+        .orderBy(desc(blogPosts.publishedAt))
+        .limit(20),
     ]);
 
     return {
@@ -1413,6 +1461,9 @@ export async function getChapterOneFoundationSnapshot() {
       ),
       printTemplates: printTemplateRows,
       adminReportExports: adminReportExportRows,
+      productReviews: productReviewRows,
+      productQuestions: productQuestionRows,
+      blogPosts: blogPostRows,
     };
   } catch (error) {
     const errObj = error as {

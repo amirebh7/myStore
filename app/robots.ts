@@ -1,0 +1,19 @@
+import type { MetadataRoute } from 'next';
+import { getSiteBaseUrl } from '../lib/seo/seo-and-feeds.ts';
+
+/**
+ * فایل استاندارد robots.txt — باز گذاشتن خزنده‌های گوگل، ترب و ایمالز و مسدودسازی مسیرهای خصوصی BFF
+ */
+export default function robots(): MetadataRoute.Robots {
+  const baseUrl = getSiteBaseUrl();
+  return {
+    rules: [
+      {
+        userAgent: '*',
+        allow: ['/', '/products/', '/blog/', '/api/feeds/torob', '/api/feeds/emalls'],
+        disallow: ['/api/bff/', '/api/auth/'],
+      },
+    ],
+    sitemap: `${baseUrl}/sitemap.xml`,
+  };
+}
