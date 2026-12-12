@@ -1,6 +1,7 @@
 import { relations } from 'drizzle-orm';
 import {
   boolean,
+  doublePrecision,
   integer,
   jsonb,
   pgTable,
@@ -1009,3 +1010,322 @@ export const accountingOrderProfitLedgers = pgTable(
     recalculatedAt: timestamp('recalculated_at').defaultNow().notNull(),
   }
 );
+
+// ============================================================================
+// جداول فصل ۹: نظرات چندمعیاره خریدار واقعی، پرسش‌وپاسخ و مجله سئو (Storefront & SEO)
+// ============================================================================
+
+// ۴۰. جدول نظرات و امتیازهای چندمعیاره محصولات (Product Reviews - فصل ۹)
+export const productReviews = pgTable('product_reviews', {
+  id: serial('id').primaryKey(),
+  reviewCode: text('review_code').notNull().unique(),
+  productId: integer('product_id')
+    .references(() => products.id)
+    .notNull(),
+  authorNameFa: text('author_name_fa').notNull(),
+  authorPhone: text('author_phone'),
+  isVerifiedBuyer: boolean('is_verified_buyer').default(false).notNull(),
+  overallRating: integer('overall_rating').notNull(),
+  buildQualityRating: integer('build_quality_rating').notNull(),
+  valueForMoneyRating: integer('value_for_money_rating').notNull(),
+  ergonomicsDurabilityRating: integer('ergonomics_durability_rating').notNull(),
+  titleFa: text('title_fa').notNull(),
+  bodyFa: text('body_fa').notNull(),
+  prosJson: jsonb('pros_json').$type<string[]>().default([]).notNull(),
+  consJson: jsonb('cons_json').$type<string[]>().default([]).notNull(),
+  helpfulCount: integer('helpful_count').default(0).notNull(),
+  status: text('status').default('PENDING').notNull(), // PENDING | APPROVED | REJECTED
+  moderatedByUid: text('moderated_by_uid'),
+  moderationNoteFa: text('moderation_note_fa'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۴۱. جدول پرسش‌وپاسخ فنی مشتریان روی صفحه محصول (Product Questions - فصل ۹)
+export const productQuestions = pgTable('product_questions', {
+  id: serial('id').primaryKey(),
+  questionCode: text('question_code').notNull().unique(),
+  productId: integer('product_id')
+    .references(() => products.id)
+    .notNull(),
+  askerNameFa: text('asker_name_fa').notNull(),
+  questionFa: text('question_fa').notNull(),
+  answerFa: text('answer_fa'),
+  answeredByNameFa: text('answered_by_name_fa'),
+  answeredByUid: text('answered_by_uid'),
+  status: text('status').default('PENDING').notNull(), // PENDING | APPROVED | REJECTED
+  answeredAt: timestamp('answered_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۴۲. جدول مقالات تخصصی مجله سئو و راهنمای خرید (Blog Posts - فصل ۹)
+export const blogPosts = pgTable('blog_posts', {
+  id: serial('id').primaryKey(),
+  slug: text('slug').notNull().unique(),
+  titleFa: text('title_fa').notNull(),
+  categoryFa: text('category_fa').notNull(),
+  excerptFa: text('excerpt_fa').notNull(),
+  contentParagraphsJson: jsonb('content_paragraphs_json')
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  metaTitleFa: text('meta_title_fa').notNull(),
+  metaDescriptionFa: text('meta_description_fa').notNull(),
+  focusKeywordFa: text('focus_keyword_fa').notNull(),
+  readingTimeMinutes: integer('reading_time_minutes').default(5).notNull(),
+  relatedProductIdsJson: jsonb('related_product_ids_json')
+    .$type<number[]>()
+    .default([])
+    .notNull(),
+  authorNameFa: text('author_name_fa').notNull(),
+  authorUid: text('author_uid').notNull(),
+  status: text('status').default('PUBLISHED').notNull(), // DRAFT | PUBLISHED
+  publishedAt: timestamp('published_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ============================================================================
+// جداول فصل ۱۱: موتور قیمت‌گذاری ارزی، قفل سخت کف سود و ربات تلگرام (Pricing Engine)
+// ============================================================================
+
+// ۴۳. جدول نرخ ارزهای فعال (USD, EUR, AED, CNY - فصل ۱۱)
+export const currencyExchangeRates = pgTable('currency_exchange_rates', {
+  id: serial('id').primaryKey(),
+  currencyCode: text('currency_code').notNull().unique(), // USD | EUR | AED | CNY
+  titleFa: text('title_fa').notNull(),
+  rateToman: integer('rate_toman').notNull(),
+  previousRateToman: integer('previous_rate_toman').notNull(),
+  safetyBufferPercent: doublePrecision('safety_buffer_percent')
+    .default(1.5)
+    .notNull(),
+  sourceMode: text('source_mode').default('MANUAL_OVERRIDE').notNull(), // API_SYNC | MANUAL_OVERRIDE
+  providerLabelFa: text('provider_label_fa').notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۴۴. جدول تاریخچه نوسانات نرخ ارز (Currency Rate History - فصل ۱۱)
+export const currencyRateHistory = pgTable('currency_rate_history', {
+  id: serial('id').primaryKey(),
+  currencyCode: text('currency_code').notNull(),
+  previousRateToman: integer('previous_rate_toman').notNull(),
+  newRateToman: integer('new_rate_toman').notNull(),
+  deltaPercent: doublePrecision('delta_percent').default(0).notNull(),
+  sourceMode: text('source_mode').notNull(), // API_SYNC | MANUAL_OVERRIDE
+  noteFa: text('note_fa').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  recordedAt: timestamp('recorded_at').defaultNow().notNull(),
+});
+
+// ۴۵. جدول قوانین رندسازی و قفل سخت کف سود (Pricing Engine Rules - فصل ۱۱)
+export const pricingEngineRules = pgTable('pricing_engine_rules', {
+  id: serial('id').primaryKey(),
+  ruleKey: text('rule_key').notNull().unique(),
+  roundingStepToman: integer('rounding_step_toman').default(50000).notNull(),
+  roundingStrategy: text('rounding_strategy').default('CEIL_STEP').notNull(), // CEIL_STEP | NEAREST_STEP | CHARM_990
+  enforceHardFloorLock: boolean('enforce_hard_floor_lock').default(true).notNull(),
+  costBasisMode: text('cost_basis_mode')
+    .default('MAX_OF_WEIGHTED_AND_REPLACEMENT')
+    .notNull(),
+  maxPriceJumpWarnPercent: integer('max_price_jump_warn_percent')
+    .default(25)
+    .notNull(),
+  b2bDiscountPercent: integer('b2b_discount_percent').default(10).notNull(),
+  allowedTelegramChatIdsJson: jsonb('allowed_telegram_chat_ids_json')
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  telegramBotUsername: text('telegram_bot_username')
+    .default('FooladGhollehPricingBot')
+    .notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۴۶. جدول پیش‌نویس‌های به‌روزرسانی دسته‌ای قیمت (Price Update Drafts - فصل ۱۱)
+export const priceUpdateDrafts = pgTable('price_update_drafts', {
+  id: serial('id').primaryKey(),
+  draftCode: text('draft_code').notNull().unique(),
+  sourceType: text('source_type').notNull(), // CURRENCY_RECALC | EXCEL_UPLOAD | TELEGRAM_BOT
+  titleFa: text('title_fa').notNull(),
+  sourceDetailFa: text('source_detail_fa').notNull(),
+  currencyCode: text('currency_code'),
+  appliedRateToman: integer('applied_rate_toman'),
+  roundingStrategySnapshot: text('rounding_strategy_snapshot').notNull(),
+  roundingStepSnapshot: integer('rounding_step_snapshot').notNull(),
+  totalItemsCount: integer('total_items_count').default(0).notNull(),
+  matchedItemsCount: integer('matched_items_count').default(0).notNull(),
+  unmatchedSkusJson: jsonb('unmatched_skus_json')
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  floorViolationCount: integer('floor_violation_count').default(0).notNull(),
+  jumpWarningCount: integer('jump_warning_count').default(0).notNull(),
+  status: text('status').default('PENDING_APPROVAL').notNull(), // PENDING_APPROVAL | APPROVED_PUBLISHED | REJECTED
+  createdByUid: text('created_by_uid').notNull(),
+  reviewedByUid: text('reviewed_by_uid'),
+  reviewNoteFa: text('review_note_fa'),
+  publishedAt: timestamp('published_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۴۷. جدول اقلام پیش‌نویس قیمت‌گذاری با محاسبه کف سود (Price Update Draft Items - فصل ۱۱)
+export const priceUpdateDraftItems = pgTable('price_update_draft_items', {
+  id: serial('id').primaryKey(),
+  draftId: integer('draft_id')
+    .references(() => priceUpdateDrafts.id)
+    .notNull(),
+  variantId: integer('variant_id').notNull(),
+  productId: integer('product_id').notNull(),
+  sku: text('sku').notNull(),
+  productTitleFa: text('product_title_fa').notNull(),
+  variantLabelFa: text('variant_label_fa').notNull(),
+  currencyCode: text('currency_code').notNull(),
+  oldPriceToman: integer('old_price_toman').notNull(),
+  rawComputedPriceToman: integer('raw_computed_price_toman').notNull(),
+  proposedPriceToman: integer('proposed_price_toman').notNull(),
+  proposedB2bPriceToman: integer('proposed_b2b_price_toman').notNull(),
+  proposedReplacementCostToman: integer('proposed_replacement_cost_toman').notNull(),
+  costBasisToman: integer('cost_basis_toman').notNull(),
+  floorMarginPercent: integer('floor_margin_percent').notNull(),
+  minAllowedPriceToman: integer('min_allowed_price_toman').notNull(),
+  computedMarginPercent: doublePrecision('computed_margin_percent').notNull(),
+  priceChangePercent: doublePrecision('price_change_percent').notNull(),
+  isFloorViolation: boolean('is_floor_violation').default(false).notNull(),
+  isJumpWarning: boolean('is_jump_warning').default(false).notNull(),
+  isSelectedForPublish: boolean('is_selected_for_publish').default(true).notNull(),
+  validationNoteFa: text('validation_note_fa').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۴۸. جدول لاگ دریافت فایل‌های لیست قیمت از ربات تلگرام (Telegram Pricing Ingestions - فصل ۱۱)
+export const telegramPricingIngestions = pgTable('telegram_pricing_ingestions', {
+  id: serial('id').primaryKey(),
+  ingestionCode: text('ingestion_code').notNull().unique(),
+  telegramChatId: text('telegram_chat_id').notNull(),
+  senderNameFa: text('sender_name_fa').notNull(),
+  payloadKind: text('payload_kind').notNull(), // CSV_DOCUMENT | TEXT_LIST | XLSX_DOCUMENT
+  fileName: text('file_name'),
+  rawLinesCount: integer('raw_lines_count').default(0).notNull(),
+  matchedCount: integer('matched_count').default(0).notNull(),
+  unmatchedCount: integer('unmatched_count').default(0).notNull(),
+  draftId: integer('draft_id').references(() => priceUpdateDrafts.id),
+  draftCode: text('draft_code'),
+  status: text('status').notNull(), // DRAFT_CREATED | REJECTED_UNAUTHORIZED | PARSE_ERROR
+  summaryFa: text('summary_fa').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ============================================================================
+// جداول فصل ۱۳: همگام‌سازی دوطرفه دیجی‌کالا و باسلام (Marketplace Sync & Settlement)
+// ============================================================================
+
+// ۴۹. جدول تنظیمات کانال‌های فروش مارکت‌پلیس (دیجی‌کالا و باسلام - فصل ۱۳)
+export const marketplaceChannelConfigs = pgTable('marketplace_channel_configs', {
+  id: serial('id').primaryKey(),
+  channelCode: text('channel_code').notNull().unique(), // DIGIKALA | BASALAM
+  titleFa: text('title_fa').notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  autoSyncEnabled: boolean('auto_sync_enabled').default(true).notNull(),
+  syncIntervalMinutes: integer('sync_interval_minutes').default(10).notNull(),
+  commissionPercentTenths: integer('commission_percent_tenths')
+    .default(120)
+    .notNull(),
+  extraPackAndShipToman: integer('extra_pack_and_ship_toman')
+    .default(45000)
+    .notNull(),
+  safetyBufferUnits: integer('safety_buffer_units').default(2).notNull(),
+  roundingStepToman: integer('rounding_step_toman').default(50000).notNull(),
+  floorMarginPercent: integer('floor_margin_percent').default(15).notNull(),
+  lastSyncAt: timestamp('last_sync_at').defaultNow().notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۵۰. جدول نگاشت تنوع کالا به آگهی دیجی‌کالا و غرفه باسلام (Product Mappings - فصل ۱۳)
+export const marketplaceProductMappings = pgTable('marketplace_product_mappings', {
+  id: serial('id').primaryKey(),
+  channelCode: text('channel_code').notNull(), // DIGIKALA | BASALAM
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  titleFa: text('title_fa').notNull(),
+  externalListingId: text('external_listing_id').notNull(),
+  syncEnabled: boolean('sync_enabled').default(true).notNull(),
+  pricingStrategy: text('pricing_strategy')
+    .default('AUTO_COMMISSION_GROSS_UP')
+    .notNull(), // AUTO_COMMISSION_GROSS_UP | MANUAL_OVERRIDE
+  manualPriceToman: integer('manual_price_toman').default(0).notNull(),
+  commissionOverrideTenths: integer('commission_override_tenths'),
+  publishedPriceToman: integer('published_price_toman').notNull(),
+  publishedStock: integer('published_stock').default(0).notNull(),
+  lastSyncedAt: timestamp('last_synced_at').defaultNow().notNull(),
+  syncStatus: text('sync_status').default('SYNCED').notNull(), // SYNCED | PENDING | ERROR
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۵۱. جدول سفارش‌های ورودی از دیجی‌کالا و باسلام با کلید یکتای جلوگیری از کسر تکراری (Marketplace Orders - فصل ۱۳)
+export const marketplaceOrders = pgTable('marketplace_orders', {
+  id: serial('id').primaryKey(),
+  externalOrderCode: text('external_order_code').notNull().unique(),
+  internalOrderNumber: text('internal_order_number').notNull(),
+  channelCode: text('channel_code').notNull(), // DIGIKALA | BASALAM
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  productTitleFa: text('product_title_fa').notNull(),
+  quantity: integer('quantity').notNull(),
+  warehouseId: integer('warehouse_id').notNull(),
+  warehouseNameFa: text('warehouse_name_fa').notNull(),
+  customerNameFa: text('customer_name_fa').notNull(),
+  destinationCityFa: text('destination_city_fa').notNull(),
+  grossAmountToman: integer('gross_amount_toman').notNull(),
+  expectedCommissionToman: integer('expected_commission_toman').notNull(),
+  expectedShippingFeeToman: integer('expected_shipping_fee_toman').notNull(),
+  stockDeductedAtomically: boolean('stock_deducted_atomically')
+    .default(true)
+    .notNull(),
+  fulfillmentStatus: text('fulfillment_status').default('NEW_INBOUND').notNull(),
+  trackingCode: text('tracking_code'),
+  orderedAt: timestamp('ordered_at').defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۵۲. جدول مغایرت‌گیری تسویه‌حساب دوره‌ای مارکت‌پلیس‌ها (Settlement Items - فصل ۱۳)
+export const marketplaceSettlementItems = pgTable('marketplace_settlement_items', {
+  id: serial('id').primaryKey(),
+  settlementBatchCode: text('settlement_batch_code').notNull(),
+  channelCode: text('channel_code').notNull(), // DIGIKALA | BASALAM
+  externalOrderCode: text('external_order_code').notNull(),
+  jalaliPeriodFa: text('jalali_period_fa').notNull(),
+  grossSaleToman: integer('gross_sale_toman').notNull(),
+  expectedCommissionToman: integer('expected_commission_toman').notNull(),
+  expectedShippingAndFeesToman: integer('expected_shipping_and_fees_toman').notNull(),
+  expectedNetPayoutToman: integer('expected_net_payout_toman').notNull(),
+  actualCommissionDeductedToman: integer('actual_commission_deducted_toman').notNull(),
+  actualPenaltyOrExtraFeeToman: integer('actual_penalty_or_extra_fee_toman')
+    .default(0)
+    .notNull(),
+  actualPaidToman: integer('actual_paid_toman').notNull(),
+  discrepancyToman: integer('discrepancy_toman').notNull(),
+  reconciliationStatus: text('reconciliation_status').notNull(), // MATCHED | COMMISSION_OVERCHARGED | PENALTY_DEDUCTED | PENDING_SETTLEMENT
+  discrepancyNoteFa: text('discrepancy_note_fa').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  settledAt: timestamp('settled_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۵۳. جدول لاگ همگام‌سازی قیمت، موجودی و سفارش‌های کانال‌های فروش (Marketplace Sync Logs - فصل ۱۳)
+export const marketplaceSyncLogs = pgTable('marketplace_sync_logs', {
+  id: serial('id').primaryKey(),
+  syncCode: text('sync_code').notNull().unique(),
+  channelCode: text('channel_code').notNull(), // DIGIKALA | BASALAM
+  direction: text('direction').notNull(), // OUTBOUND_PRICE_STOCK | INBOUND_ORDER | SETTLEMENT_RECONCILE
+  executionMode: text('execution_mode').notNull(), // LIVE_API | SANDBOX_SIMULATION
+  status: text('status').notNull(), // SUCCESS | PARTIAL | FAILED
+  affectedCount: integer('affected_count').default(0).notNull(),
+  summaryFa: text('summary_fa').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+

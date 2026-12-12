@@ -74,10 +74,12 @@ import ChapterTenLaunchOpsHub, {
   type ChapterTenVariantOption,
 } from './ChapterTenLaunchOpsHub.tsx';
 import ChapterTwelveAccountingHub from './ChapterTwelveAccountingHub.tsx';
+import ChapterThirteenMarketplaceHub from './ChapterThirteenMarketplaceHub.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import FloatingSupportWidget from './FloatingSupportWidget.tsx';
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
 import type { ChapterTwelveAccountingSnapshot } from '../lib/accounting/cost-and-pricing-engine.ts';
+import type { ChapterThirteenMarketplaceSnapshot } from '../lib/marketplace/channel-sync-engine.ts';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -529,6 +531,60 @@ export interface FoundationSnapshot {
     summaryFa: string;
     createdAt: string;
   }>;
+  productReviews?: Array<{
+    id: number;
+    reviewCode: string;
+    productId: number;
+    authorNameFa: string;
+    authorPhone: string | null;
+    isVerifiedBuyer: boolean;
+    overallRating: number;
+    buildQualityRating: number;
+    valueForMoneyRating: number;
+    ergonomicsDurabilityRating: number;
+    titleFa: string;
+    bodyFa: string;
+    prosJson: string[];
+    consJson: string[];
+    helpfulCount: number;
+    status: string;
+    moderatedByUid: string | null;
+    moderationNoteFa: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  productQuestions?: Array<{
+    id: number;
+    questionCode: string;
+    productId: number;
+    askerNameFa: string;
+    questionFa: string;
+    answerFa: string | null;
+    answeredByNameFa: string | null;
+    answeredByUid: string | null;
+    status: string;
+    answeredAt: string | null;
+    createdAt: string;
+  }>;
+  blogPosts?: Array<{
+    id: number;
+    slug: string;
+    titleFa: string;
+    categoryFa: string;
+    excerptFa: string;
+    contentParagraphsJson: string[];
+    metaTitleFa: string;
+    metaDescriptionFa: string;
+    focusKeywordFa: string;
+    readingTimeMinutes: number;
+    relatedProductIdsJson: number[];
+    authorNameFa: string;
+    authorUid: string;
+    status: string;
+    publishedAt: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
 }
 
 const ROADMAP_CHAPTERS = [
@@ -619,9 +675,9 @@ const ROADMAP_CHAPTERS = [
   {
     ch: 13,
     phase: 2,
-    title: 'همگام‌سازی دوطرفه دیجی‌کالا و باسلام و فرمول قیمت‌گذاری مجزای هر کانال',
-    desc: 'نگاشت انتخابی محصولات، کسر خودکار موجودی یکپارچه انبارها، تجمیع سفارش‌ها و مغایرت‌گیری تسویه‌حساب‌های دوره‌ای.',
-    done: false,
+    title: 'همگام‌سازی دوطرفه دیجی‌کالا و باسلام، فرمول جبران کمیسیون و مغایرت‌گیری تسویه',
+    desc: 'نگاشت انتخابی محصولات، فرمول Gross-Up کمیسیون + قیمت دستی، موجودی تجمیعی با بافر ایمنی ضد بیش‌فروشی، کسر اتمیک سفارش‌ها و اکسل مغایرت‌گیری تسویه.',
+    done: true,
   },
   {
     ch: 14,
@@ -664,10 +720,12 @@ export default function ChapterOneWorkspace({
   initialSnapshot,
   initialLaunchOps = null,
   initialAccounting = null,
+  initialMarketplace = null,
 }: {
   initialSnapshot: FoundationSnapshot;
   initialLaunchOps?: ChapterTenLaunchSnapshot | null;
   initialAccounting?: ChapterTwelveAccountingSnapshot | null;
+  initialMarketplace?: ChapterThirteenMarketplaceSnapshot | null;
 }) {
   const [snapshot, setSnapshot] = useState<FoundationSnapshot>(initialSnapshot);
   const [launchOps, setLaunchOps] = useState<ChapterTenLaunchSnapshot | null>(
@@ -2871,6 +2929,13 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 13 HUB: Two-Way Digikala & Basalam Marketplace Sync, Channel Pricing, Safety Buffer Stock & Settlement Reconciliation */}
+        <div id="marketplace-hub" className="scroll-mt-24">
+          <ChapterThirteenMarketplaceHub
+            initialMarketplace={initialMarketplace}
+          />
+        </div>
 
         {/* CHAPTER 12 HUB: Full Internal Accounting, Optional Dual-Mode USD Pricing, Hybrid COGS, 3-Tier Overhead & RTL Excel Exports */}
         <div id="accounting-hub" className="scroll-mt-24">
