@@ -1329,3 +1329,158 @@ export const marketplaceSyncLogs = pgTable('marketplace_sync_logs', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+// ============================================================================
+// جداول فصل ۱۴: فروش همکاری B2B، قیمت پلکانی، بسته‌های ترکیبی (Bundle/Kit) و درگاه‌های BNPL
+// ============================================================================
+
+// ۵۴. جدول همکاران تجاری و مشتریان عمده B2B (Partners - فصل ۱۴)
+export const b2bPartners = pgTable('b2b_partners', {
+  id: serial('id').primaryKey(),
+  partnerCode: text('partner_code').notNull().unique(),
+  companyNameFa: text('company_name_fa').notNull(),
+  contactNameFa: text('contact_name_fa').notNull(),
+  mobilePhone: text('mobile_phone').notNull(),
+  nationalId: text('national_id').notNull(),
+  economicCode: text('economic_code').default('').notNull(),
+  shebaNumber: text('sheba_number').notNull(),
+  guildLicenseCode: text('guild_license_code').default('').notNull(),
+  tierLevel: text('tier_level').default('BRONZE').notNull(), // BRONZE | SILVER | GOLD
+  verificationStatus: text('verification_status').default('PENDING').notNull(), // PENDING | APPROVED | SUSPENDED
+  creditLimitToman: integer('credit_limit_toman').default(0).notNull(),
+  creditUsedToman: integer('credit_used_toman').default(0).notNull(),
+  creditTermDays: integer('credit_term_days').default(30).notNull(),
+  notesFa: text('notes_fa').default('').notNull(),
+  verifiedByUid: text('verified_by_uid'),
+  verifiedAt: timestamp('verified_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۵۵. جدول پله‌های قیمت‌گذاری عمده بر اساس تعداد (B2B Price Tiers - فصل ۱۴)
+export const b2bPriceTiers = pgTable('b2b_price_tiers', {
+  id: serial('id').primaryKey(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  productTitleFa: text('product_title_fa').notNull(),
+  minQty: integer('min_qty').notNull(),
+  maxQty: integer('max_qty'),
+  discountPercentTenths: integer('discount_percent_tenths').default(50).notNull(), // e.g., 50 => 5.0%
+  overrideUnitPriceToman: integer('override_unit_price_toman').default(0).notNull(),
+  floorMarginPercent: integer('floor_margin_percent').default(10).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۵۶. جدول پیش‌فاکتورهای رسمی B2B (Proforma Invoices - فصل ۱۴)
+export const b2bProformaInvoices = pgTable('b2b_proforma_invoices', {
+  id: serial('id').primaryKey(),
+  proformaCode: text('proforma_code').notNull().unique(),
+  partnerId: integer('partner_id')
+    .references(() => b2bPartners.id)
+    .notNull(),
+  partnerCode: text('partner_code').notNull(),
+  companyNameFa: text('company_name_fa').notNull(),
+  itemsJson: jsonb('items_json')
+    .$type<
+      Array<{
+        variantId: number;
+        sku: string;
+        titleFa: string;
+        qty: number;
+        retailUnitPriceToman: number;
+        wholesaleUnitPriceToman: number;
+        discountPercent: number;
+        lineTotalToman: number;
+      }>
+    >()
+    .default([])
+    .notNull(),
+  subtotalRetailToman: integer('subtotal_retail_toman').notNull(),
+  totalWholesaleToman: integer('total_wholesale_toman').notNull(),
+  totalDiscountToman: integer('total_discount_toman').notNull(),
+  paymentMode: text('payment_mode').default('INTERNAL_B2B_CREDIT').notNull(), // CASH_TRANSFER | INTERNAL_B2B_CREDIT | BNPL_INSTALLMENT
+  status: text('status').default('ISSUED').notNull(), // DRAFT | ISSUED | CONVERTED_TO_ORDER | EXPIRED
+  validUntilJalaliFa: text('valid_until_jalali_fa').notNull(),
+  notesFa: text('notes_fa').default('').notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۵۷. جدول بسته‌های ترکیبی و کیت‌های محصول (Product Bundles - فصل ۱۴)
+export const productBundles = pgTable('product_bundles', {
+  id: serial('id').primaryKey(),
+  bundleCode: text('bundle_code').notNull().unique(),
+  slug: text('slug').notNull().unique(),
+  titleFa: text('title_fa').notNull(),
+  categoryFa: text('category_fa').notNull(),
+  descriptionFa: text('description_fa').notNull(),
+  pricingMode: text('pricing_mode').default('SUM_MINUS_PERCENT').notNull(), // SUM_MINUS_PERCENT | FIXED_BUNDLE_PRICE
+  bundleDiscountPercentTenths: integer('bundle_discount_percent_tenths')
+    .default(80)
+    .notNull(),
+  fixedBundlePriceToman: integer('fixed_bundle_price_toman').default(0).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۵۸. جدول اقلام تشکیل‌دهنده هر بسته ترکیبی (Product Bundle Items - فصل ۱۴)
+export const productBundleItems = pgTable('product_bundle_items', {
+  id: serial('id').primaryKey(),
+  bundleId: integer('bundle_id')
+    .references(() => productBundles.id)
+    .notNull(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  titleFa: text('title_fa').notNull(),
+  qtyPerBundle: integer('qty_per_bundle').default(1).notNull(),
+  unitRetailPriceToman: integer('unit_retail_price_toman').notNull(),
+  replacementCostToman: integer('replacement_cost_toman').notNull(),
+});
+
+// ۵۹. جدول تراکنش‌های اعتباری BNPL و خط اعتبار داخلی B2B (BNPL & Credit Transactions - فصل ۱۴)
+export const bnplCreditTransactions = pgTable('bnpl_credit_transactions', {
+  id: serial('id').primaryKey(),
+  txCode: text('tx_code').notNull().unique(),
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  referenceCode: text('reference_code').notNull(),
+  partnerId: integer('partner_id'),
+  partnerCode: text('partner_code'),
+  customerNameFa: text('customer_name_fa').notNull(),
+  gatewayCode: text('gateway_code').notNull(), // SNAPP_PAY | TARA | DIGIPAY | INTERNAL_B2B_CREDIT
+  totalAmountToman: integer('total_amount_toman').notNull(),
+  downPaymentToman: integer('down_payment_toman').default(0).notNull(),
+  financedAmountToman: integer('financed_amount_toman').notNull(),
+  installmentsCount: integer('installments_count').default(4).notNull(),
+  feePercentTenths: integer('fee_percent_tenths').default(0).notNull(),
+  feeAmountToman: integer('fee_amount_toman').default(0).notNull(),
+  monthlyInstallmentToman: integer('monthly_installment_toman').notNull(),
+  status: text('status').default('APPROVED_ACTIVE').notNull(), // PENDING_GATEWAY | APPROVED_ACTIVE | SETTLED | CANCELLED
+  gatewayRefCode: text('gateway_ref_code').notNull(),
+  executionMode: text('execution_mode').default('SANDBOX_SIMULATION').notNull(), // LIVE_API | SANDBOX_SIMULATION
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۶۰. جدول اقساط سررسید اعتباری B2B و BNPL (Credit Installments - فصل ۱۴)
+export const b2bCreditInstallments = pgTable('b2b_credit_installments', {
+  id: serial('id').primaryKey(),
+  installmentCode: text('installment_code').notNull().unique(),
+  txId: integer('tx_id')
+    .references(() => bnplCreditTransactions.id)
+    .notNull(),
+  txCode: text('tx_code').notNull(),
+  partnerId: integer('partner_id'),
+  partnerCode: text('partner_code'),
+  installmentNumber: integer('installment_number').notNull(),
+  dueDateJalaliFa: text('due_date_jalali_fa').notNull(),
+  amountToman: integer('amount_toman').notNull(),
+  status: text('status').default('UPCOMING').notNull(), // UPCOMING | PAID | OVERDUE
+  paidAt: timestamp('paid_at'),
+  settledByUid: text('settled_by_uid'),
+});
+
+

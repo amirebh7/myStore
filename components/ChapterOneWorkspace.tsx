@@ -75,11 +75,13 @@ import ChapterTenLaunchOpsHub, {
 } from './ChapterTenLaunchOpsHub.tsx';
 import ChapterTwelveAccountingHub from './ChapterTwelveAccountingHub.tsx';
 import ChapterThirteenMarketplaceHub from './ChapterThirteenMarketplaceHub.tsx';
+import ChapterFourteenB2bBundleBnplHub from './ChapterFourteenB2bBundleBnplHub.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import FloatingSupportWidget from './FloatingSupportWidget.tsx';
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
 import type { ChapterTwelveAccountingSnapshot } from '../lib/accounting/cost-and-pricing-engine.ts';
 import type { ChapterThirteenMarketplaceSnapshot } from '../lib/marketplace/channel-sync-engine.ts';
+import type { ChapterFourteenSnapshot } from '../lib/b2b/b2b-bundle-bnpl-engine.ts';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -683,8 +685,8 @@ const ROADMAP_CHAPTERS = [
     ch: 14,
     phase: 2,
     title: 'فروش همکاری (B2B)، تخفیف پلکانی، بسته‌های ترکیبی (Bundle/Kit) و خرید اقساطی',
-    desc: 'احراز هویت همکاران، کسر خودکار موجودی تک‌تک اقلام تشکیل‌دهنده پکیج‌های ابزار/کمپینگ و اتصال ماژولار به درگاه‌های اعتباری.',
-    done: false,
+    desc: 'احراز هویت همکاران، پله‌های تعداد و پیش‌فاکتور، کسر خودکار موجودی تک‌تک اجزای کیت و اتصال ماژولار به درگاه‌های اعتباری (اسنپ‌پی/تارا/دیجی‌پی) و خط اعتبار B2B.',
+    done: true,
   },
   {
     ch: 15,
@@ -721,11 +723,13 @@ export default function ChapterOneWorkspace({
   initialLaunchOps = null,
   initialAccounting = null,
   initialMarketplace = null,
+  initialB2bBnpl = null,
 }: {
   initialSnapshot: FoundationSnapshot;
   initialLaunchOps?: ChapterTenLaunchSnapshot | null;
   initialAccounting?: ChapterTwelveAccountingSnapshot | null;
   initialMarketplace?: ChapterThirteenMarketplaceSnapshot | null;
+  initialB2bBnpl?: ChapterFourteenSnapshot | null;
 }) {
   const [snapshot, setSnapshot] = useState<FoundationSnapshot>(initialSnapshot);
   const [launchOps, setLaunchOps] = useState<ChapterTenLaunchSnapshot | null>(
@@ -2929,6 +2933,11 @@ export default function ChapterOneWorkspace({
             })}
           </div>
         </section>
+
+        {/* CHAPTER 14 HUB: B2B Wholesale Partners, Tiered Pricing, Proforma Invoices, Dynamic Bundles (Atomic Deduction) & BNPL / Credit Line */}
+        <div id="b2b-bnpl-hub" className="scroll-mt-24">
+          <ChapterFourteenB2bBundleBnplHub initialData={initialB2bBnpl} />
+        </div>
 
         {/* CHAPTER 13 HUB: Two-Way Digikala & Basalam Marketplace Sync, Channel Pricing, Safety Buffer Stock & Settlement Reconciliation */}
         <div id="marketplace-hub" className="scroll-mt-24">
