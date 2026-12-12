@@ -4,7 +4,6 @@ import {
   integer,
   jsonb,
   pgTable,
-  real,
   serial,
   text,
   timestamp,
@@ -727,74 +726,6 @@ export const adminReportExports = pgTable('admin_report_exports', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// ۲۸.۵. جداول فصل ۹ موجود در دیتابیس زنده (نظرات چندمعیاره، پرسش‌وپاسخ و مقالات وبلاگ)
-export const productReviews = pgTable('product_reviews', {
-  id: serial('id').primaryKey(),
-  reviewCode: text('review_code').notNull().unique(),
-  productId: integer('product_id')
-    .references(() => products.id)
-    .notNull(),
-  authorNameFa: text('author_name_fa').notNull(),
-  authorPhone: text('author_phone'),
-  isVerifiedBuyer: boolean('is_verified_buyer').default(false).notNull(),
-  overallRating: integer('overall_rating').default(5).notNull(),
-  buildQualityRating: integer('build_quality_rating').default(5).notNull(),
-  valueForMoneyRating: integer('value_for_money_rating').default(5).notNull(),
-  ergonomicsDurabilityRating: integer('ergonomics_durability_rating')
-    .default(5)
-    .notNull(),
-  titleFa: text('title_fa').notNull(),
-  bodyFa: text('body_fa').notNull(),
-  prosJson: jsonb('pros_json').$type<string[]>().default([]).notNull(),
-  consJson: jsonb('cons_json').$type<string[]>().default([]).notNull(),
-  helpfulCount: integer('helpful_count').default(0).notNull(),
-  status: text('status').default('PENDING_MODERATION').notNull(),
-  moderatedByUid: text('moderated_by_uid'),
-  moderationNoteFa: text('moderation_note_fa'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-export const productQuestions = pgTable('product_questions', {
-  id: serial('id').primaryKey(),
-  questionCode: text('question_code').notNull().unique(),
-  productId: integer('product_id')
-    .references(() => products.id)
-    .notNull(),
-  askerNameFa: text('asker_name_fa').notNull(),
-  questionFa: text('question_fa').notNull(),
-  answerFa: text('answer_fa'),
-  answeredByNameFa: text('answered_by_name_fa'),
-  answeredByUid: text('answered_by_uid'),
-  status: text('status').default('PENDING_ANSWER').notNull(),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  answeredAt: timestamp('answered_at'),
-});
-
-export const blogPosts = pgTable('blog_posts', {
-  id: serial('id').primaryKey(),
-  slug: text('slug').notNull().unique(),
-  titleFa: text('title_fa').notNull(),
-  categoryFa: text('category_fa').notNull(),
-  excerptFa: text('excerpt_fa').notNull(),
-  contentParagraphsJson: jsonb('content_paragraphs_json')
-    .$type<string[]>()
-    .default([])
-    .notNull(),
-  metaTitleFa: text('meta_title_fa').notNull(),
-  metaDescriptionFa: text('meta_description_fa').notNull(),
-  focusKeywordFa: text('focus_keyword_fa').notNull(),
-  readingTimeMinutes: integer('reading_time_minutes').default(5).notNull(),
-  relatedProductIdsJson: jsonb('related_product_ids_json')
-    .$type<number[]>()
-    .default([])
-    .notNull(),
-  authorNameFa: text('author_name_fa').notNull(),
-  authorUid: text('author_uid').notNull(),
-  status: text('status').default('PUBLISHED').notNull(),
-  publishedAt: timestamp('published_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
 // ۲۹. جدول تنظیمات لانچ، نمادهای اعتماد (اینماد/شامد)، پشتیبانی آنلاین و سیاست بکاپ خودکار (فصل ۱۰)
 export const launchSiteSettings = pgTable('launch_site_settings', {
   id: serial('id').primaryKey(),
@@ -925,171 +856,156 @@ export const supportInquiries = pgTable('support_inquiries', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// ============================================================================
-// فصل ۱۱ — موتور قیمت‌گذاری ارزی (API و دستی)، ربات تلگرام (Excel/CSV)، پیش‌نویس مدیر، رندسازی و کف سود
-// ============================================================================
-
-// ۳۴. جدول نرخ‌های فعال ارز (USD, EUR, AED, CNY)
-export const currencyExchangeRates = pgTable('currency_exchange_rates', {
+// ۳۴. جدول تنظیمات فید نرخ دلار API و بازه زمان‌بندی بروزرسانی قیمت‌های ارزی (فصل ۱۲)
+export const accountingFxFeedConfigs = pgTable('accounting_fx_feed_configs', {
   id: serial('id').primaryKey(),
-  currencyCode: text('currency_code').notNull().unique(), // USD | EUR | AED | CNY
-  titleFa: text('title_fa').notNull(),
-  rateToman: integer('rate_toman').notNull(),
-  previousRateToman: integer('previous_rate_toman').notNull(),
-  safetyBufferPercent: real('safety_buffer_percent').default(1.5).notNull(),
-  sourceMode: text('source_mode').default('MANUAL_OVERRIDE').notNull(), // API_SYNC | MANUAL_OVERRIDE | ROLLBACK
+  configKey: text('config_key').notNull().unique(), // DEFAULT_USD_FX_FEED
+  usdRateToman: integer('usd_rate_toman').default(82500).notNull(),
+  rateSource: text('rate_source').default('API_LIVE_FEED').notNull(), // API_LIVE_FEED | MANUAL_OVERRIDE
   providerLabelFa: text('provider_label_fa').notNull(),
-  updatedByUid: text('updated_by_uid').notNull(),
+  autoSyncEnabled: boolean('auto_sync_enabled').default(true).notNull(),
+  syncIntervalMinutes: integer('sync_interval_minutes').default(60).notNull(), // 15 | 60 | 240 | 1440
+  roundingStepToman: integer('rounding_step_toman').default(10000).notNull(),
+  lastSyncedAt: timestamp('last_synced_at').defaultNow().notNull(),
+  nextSyncAt: timestamp('next_sync_at').defaultNow().notNull(),
+  updatedByUid: text('updated_by_uid').default('STAFF-SUPER-01').notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
-// ۳۵. جدول تاریخچه نوسان نرخ ارز جهت گزارش و بازگشت (Rollback)
-export const currencyRateHistory = pgTable('currency_rate_history', {
-  id: serial('id').primaryKey(),
-  currencyCode: text('currency_code').notNull(),
-  previousRateToman: integer('previous_rate_toman').notNull(),
-  newRateToman: integer('new_rate_toman').notNull(),
-  deltaPercent: real('delta_percent').default(0).notNull(),
-  sourceMode: text('source_mode').notNull(), // API_SYNC | MANUAL_OVERRIDE | ROLLBACK
-  noteFa: text('note_fa').notNull(),
-  actorUid: text('actor_uid').notNull(),
-  recordedAt: timestamp('recorded_at').defaultNow().notNull(),
-});
+// ۳۵. جدول قواعد قیمت‌گذاری اختیاری هر تنوع کالا: ثابت دستی تومانی یا پایه تومانی + فاکتور نرخ دلار API (فصل ۱۲)
+export const accountingVariantPricingRules = pgTable(
+  'accounting_variant_pricing_rules',
+  {
+    id: serial('id').primaryKey(),
+    variantId: integer('variant_id')
+      .references(() => productVariants.id)
+      .notNull()
+      .unique(),
+    sku: text('sku').notNull(),
+    titleFa: text('title_fa').notNull(),
+    pricingMode: text('pricing_mode').default('FIXED_TOMAN').notNull(), // FIXED_TOMAN | BASE_PLUS_USD_FACTOR
+    fixedOrBaseToman: integer('fixed_or_base_toman').default(0).notNull(),
+    usdFactorCents: integer('usd_factor_cents').default(0).notNull(), // مثال: 12050 = 120.50 دلار
+    replacementUsdFactorCents: integer('replacement_usd_factor_cents')
+      .default(0)
+      .notNull(),
+    floorMarginPercent: integer('floor_margin_percent').default(12).notNull(),
+    computedPriceToman: integer('computed_price_toman').default(0).notNull(),
+    computedReplacementCostToman: integer('computed_replacement_cost_toman')
+      .default(0)
+      .notNull(),
+    updatedByUid: text('updated_by_uid').default('STAFF-SUPER-01').notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  }
+);
 
-// ۳۶. جدول تنظیمات موتور رندسازی هوشمند، قفل سخت کف سود و فهرست چت‌های مجاز ربات تلگرام
-export const pricingEngineRules = pgTable('pricing_engine_rules', {
+// ۳۶. جدول اسناد خرید و ورود بار برای محاسبه میانگین موزون متحرک و بهای تمام‌شده سریال‌ها (فصل ۱۲)
+export const accountingCostReceipts = pgTable('accounting_cost_receipts', {
   id: serial('id').primaryKey(),
-  ruleKey: text('rule_key').notNull().unique(), // DEFAULT_PRICING_ENGINE
-  roundingStepToman: integer('rounding_step_toman').default(50000).notNull(), // 10000 | 50000 | 100000 | 250000 | 500000
-  roundingStrategy: text('rounding_strategy').default('CEIL_STEP').notNull(), // CEIL_STEP | NEAREST_STEP | CHARM_990
-  enforceHardFloorLock: boolean('enforce_hard_floor_lock')
-    .default(true)
-    .notNull(),
-  costBasisMode: text('cost_basis_mode')
-    .default('MAX_OF_WEIGHTED_AND_REPLACEMENT')
-    .notNull(), // MAX_OF_WEIGHTED_AND_REPLACEMENT | REPLACEMENT_ONLY | WEIGHTED_AVG_ONLY
-  maxPriceJumpWarnPercent: real('max_price_jump_warn_percent')
-    .default(25)
-    .notNull(),
-  b2bDiscountPercent: real('b2b_discount_percent').default(10).notNull(),
-  allowedTelegramChatIdsJson: jsonb('allowed_telegram_chat_ids_json')
-    .$type<string[]>()
-    .default([])
-    .notNull(),
-  telegramBotUsername: text('telegram_bot_username')
-    .default('FooladGhollehPricingBot')
-    .notNull(),
-  updatedByUid: text('updated_by_uid').notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
-
-// ۳۷. جدول پیش‌نویس‌های تغییر قیمت در انتظار تایید مدیر (Human-in-the-Loop)
-export const priceUpdateDrafts = pgTable('price_update_drafts', {
-  id: serial('id').primaryKey(),
-  draftCode: text('draft_code').notNull().unique(), // e.g., PRC-1404-301
-  sourceType: text('source_type').notNull(), // CURRENCY_RECALC | EXCEL_CSV_UPLOAD | TELEGRAM_BOT
-  titleFa: text('title_fa').notNull(),
-  sourceDetailFa: text('source_detail_fa').notNull(),
-  currencyCode: text('currency_code'), // USD | EUR | MIXED
-  appliedRateToman: integer('applied_rate_toman'),
-  roundingStrategySnapshot: text('rounding_strategy_snapshot')
-    .default('CEIL_STEP')
-    .notNull(),
-  roundingStepSnapshot: integer('rounding_step_snapshot')
-    .default(50000)
-    .notNull(),
-  totalItemsCount: integer('total_items_count').default(0).notNull(),
-  matchedItemsCount: integer('matched_items_count').default(0).notNull(),
-  unmatchedSkusJson: jsonb('unmatched_skus_json')
-    .$type<string[]>()
-    .default([])
-    .notNull(),
-  floorViolationCount: integer('floor_violation_count').default(0).notNull(),
-  jumpWarningCount: integer('jump_warning_count').default(0).notNull(),
-  status: text('status').default('PENDING_APPROVAL').notNull(), // PENDING_APPROVAL | APPROVED_PUBLISHED | REJECTED
-  createdByUid: text('created_by_uid').notNull(),
-  reviewedByUid: text('reviewed_by_uid'),
-  reviewNoteFa: text('review_note_fa'),
-  publishedAt: timestamp('published_at'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
-
-// ۳۸. جدول ردیف‌های پیش‌نویس قیمت برای هر تنوع کالا (SKU)
-export const priceUpdateDraftItems = pgTable('price_update_draft_items', {
-  id: serial('id').primaryKey(),
-  draftId: integer('draft_id')
-    .references(() => priceUpdateDrafts.id, { onDelete: 'cascade' })
-    .notNull(),
+  receiptCode: text('receipt_code').notNull().unique(), // e.g., PUR-1404-201
   variantId: integer('variant_id')
     .references(() => productVariants.id)
     .notNull(),
-  productId: integer('product_id')
-    .references(() => products.id)
+  warehouseId: integer('warehouse_id')
+    .references(() => warehouses.id)
     .notNull(),
   sku: text('sku').notNull(),
-  productTitleFa: text('product_title_fa').notNull(),
-  variantLabelFa: text('variant_label_fa').notNull(),
-  currencyCode: text('currency_code').notNull(),
-  oldPriceToman: integer('old_price_toman').notNull(),
-  rawComputedPriceToman: integer('raw_computed_price_toman').notNull(),
-  proposedPriceToman: integer('proposed_price_toman').notNull(),
-  proposedB2bPriceToman: integer('proposed_b2b_price_toman').notNull(),
-  proposedReplacementCostToman: integer(
-    'proposed_replacement_cost_toman'
-  ).notNull(),
-  costBasisToman: integer('cost_basis_toman').notNull(),
-  floorMarginPercent: real('floor_margin_percent').notNull(),
-  minAllowedPriceToman: integer('min_allowed_price_toman').notNull(),
-  computedMarginPercent: real('computed_margin_percent').notNull(),
-  priceChangePercent: real('price_change_percent').notNull(),
-  isFloorViolation: boolean('is_floor_violation').default(false).notNull(),
-  isJumpWarning: boolean('is_jump_warning').default(false).notNull(),
-  isSelectedForPublish: boolean('is_selected_for_publish')
-    .default(true)
+  titleFa: text('title_fa').notNull(),
+  warehouseNameFa: text('warehouse_name_fa').notNull(),
+  costingMethod: text('costing_method').default('WEIGHTED_AVERAGE').notNull(), // SERIAL_SPECIFIC | WEIGHTED_AVERAGE
+  quantity: integer('quantity').default(1).notNull(),
+  unitPurchaseToman: integer('unit_purchase_toman').notNull(),
+  landedOverheadPerUnitToman: integer('landed_overhead_per_unit_toman')
+    .default(0)
     .notNull(),
-  validationNoteFa: text('validation_note_fa').notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  unitLandedCostToman: integer('unit_landed_cost_toman').notNull(),
+  previousWeightedAvgToman: integer('previous_weighted_avg_toman').notNull(),
+  newWeightedAvgToman: integer('new_weighted_avg_toman').notNull(),
+  replacementCostToman: integer('replacement_cost_toman').notNull(),
+  batchOrSerialListFa: text('batch_or_serial_list_fa').notNull(),
+  supplierNameFa: text('supplier_name_fa').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-// ۳۹. جدول لاگ دریافت لیست قیمت از ربات تلگرام (Webhook & Simulator)
-export const telegramPricingIngestions = pgTable(
-  'telegram_pricing_ingestions',
+// ۳۷. جدول هزینه‌های سربار عملیاتی و ثابت ماهانه (Overhead Expenses - فصل ۱۲)
+export const accountingOverheadExpenses = pgTable(
+  'accounting_overhead_expenses',
   {
     id: serial('id').primaryKey(),
-    ingestionCode: text('ingestion_code').notNull().unique(),
-    telegramChatId: text('telegram_chat_id').notNull(),
-    senderNameFa: text('sender_name_fa').notNull(),
-    payloadKind: text('payload_kind').notNull(), // CSV_DOCUMENT | XLSX_DOCUMENT | TEXT_LIST
-    fileName: text('file_name'),
-    rawLinesCount: integer('raw_lines_count').default(0).notNull(),
-    matchedCount: integer('matched_count').default(0).notNull(),
-    unmatchedCount: integer('unmatched_count').default(0).notNull(),
-    draftId: integer('draft_id').references(() => priceUpdateDrafts.id),
-    draftCode: text('draft_code'),
-    status: text('status').default('DRAFT_CREATED').notNull(), // DRAFT_CREATED | REJECTED_UNAUTHORIZED | PARSE_ERROR
-    summaryFa: text('summary_fa').notNull(),
+    expenseCode: text('expense_code').notNull().unique(), // e.g., OVH-1404-301
+    titleFa: text('title_fa').notNull(),
+    category: text('category').notNull(), // WAREHOUSE_RENT | STAFF_PAYROLL | PACKAGING_MATERIALS | MARKETING_ADS | UTILITIES_OPS
+    warehouseId: integer('warehouse_id').references(() => warehouses.id),
+    amountToman: integer('amount_toman').notNull(),
+    allocationMethod: text('allocation_method')
+      .default('REVENUE_SHARE_PRO_RATA')
+      .notNull(), // REVENUE_SHARE_PRO_RATA | PER_ORDER_FIXED
+    jalaliPeriodFa: text('jalali_period_fa').notNull(),
+    notesFa: text('notes_fa').default('').notNull(),
+    actorUid: text('actor_uid').notNull(),
+    incurredAt: timestamp('incurred_at').defaultNow().notNull(),
     createdAt: timestamp('created_at').defaultNow().notNull(),
   }
 );
 
-export const priceUpdateDraftsRelations = relations(
-  priceUpdateDrafts,
-  ({ many }) => ({
-    items: many(priceUpdateDraftItems),
-  })
+// ۳۸. جدول قواعد کمیسیون کانال‌های فروش و کسورات مستقیم بسته‌بندی/درگاه (Channel Rules - فصل ۱۲)
+export const accountingChannelRules = pgTable('accounting_channel_rules', {
+  id: serial('id').primaryKey(),
+  channelCode: text('channel_code').notNull().unique(), // WEBSITE | DIGIKALA | BASALAM | B2B_PARTNER
+  titleFa: text('title_fa').notNull(),
+  commissionPercentTenths: integer('commission_percent_tenths')
+    .default(0)
+    .notNull(), // مثال: 85 = 8.5%
+  packagingCostPerOrderToman: integer('packaging_cost_per_order_toman')
+    .default(65000)
+    .notNull(),
+  shippingSubsidyOrDiffToman: integer('shipping_subsidy_or_diff_toman')
+    .default(0)
+    .notNull(),
+  paymentGatewayFeePercentTenths: integer('payment_gateway_fee_percent_tenths')
+    .default(10)
+    .notNull(), // مثال: 10 = 1.0%
+  updatedByUid: text('updated_by_uid').default('STAFF-SUPER-01').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۳۹. جدول دفتر سود و زیان تفکیکی سفارش‌ها با تحلیل توهم سود ارزی (Order Profit Ledgers - فصل ۱۲)
+export const accountingOrderProfitLedgers = pgTable(
+  'accounting_order_profit_ledgers',
+  {
+    id: serial('id').primaryKey(),
+    orderNumber: text('order_number').notNull().unique(),
+    salesChannel: text('sales_channel').default('WEBSITE').notNull(),
+    warehouseId: integer('warehouse_id')
+      .references(() => warehouses.id)
+      .notNull(),
+    warehouseNameFa: text('warehouse_name_fa').notNull(),
+    costingMethod: text('costing_method').default('WEIGHTED_AVERAGE').notNull(), // SERIAL_SPECIFIC | WEIGHTED_AVERAGE | HYBRID_MIXED
+    grossRevenueToman: integer('gross_revenue_toman').notNull(),
+    discountToman: integer('discount_toman').default(0).notNull(),
+    netRevenueToman: integer('net_revenue_toman').notNull(),
+    accountingCogsToman: integer('accounting_cogs_toman').notNull(),
+    replacementCogsToman: integer('replacement_cogs_toman').notNull(),
+    channelCommissionToman: integer('channel_commission_toman')
+      .default(0)
+      .notNull(),
+    packagingAndGatewayToman: integer('packaging_and_gateway_toman')
+      .default(0)
+      .notNull(),
+    allocatedFixedOverheadToman: integer('allocated_fixed_overhead_toman')
+      .default(0)
+      .notNull(),
+    nominalNetProfitToman: integer('nominal_net_profit_toman').notNull(),
+    realReplacementNetProfitToman: integer(
+      'real_replacement_net_profit_toman'
+    ).notNull(),
+    inflationIllusionGapToman: integer('inflation_illusion_gap_toman').notNull(),
+    realNetMarginPercentTenths: integer('real_net_margin_percent_tenths')
+      .default(0)
+      .notNull(),
+    profitStatus: text('profit_status').default('PROFITABLE_REAL').notNull(), // PROFITABLE_REAL | INFLATION_ILLUSION_WARNING | NET_LOSS
+    orderCreatedAt: timestamp('order_created_at').defaultNow().notNull(),
+    recalculatedAt: timestamp('recalculated_at').defaultNow().notNull(),
+  }
 );
-
-export const priceUpdateDraftItemsRelations = relations(
-  priceUpdateDraftItems,
-  ({ one }) => ({
-    draft: one(priceUpdateDrafts, {
-      fields: [priceUpdateDraftItems.draftId],
-      references: [priceUpdateDrafts.id],
-    }),
-  })
-);
-
-
-
-
-
