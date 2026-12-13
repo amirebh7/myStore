@@ -65,6 +65,7 @@ import ChapterSevenRmaWalletHub from './ChapterSevenRmaWalletHub.tsx';
 import ChapterEightAdminPanelHub, {
   type ActivePrintPayload,
 } from './ChapterEightAdminPanelHub.tsx';
+import ChapterNineStorefrontSeoHub from './ChapterNineStorefrontSeoHub.tsx';
 import {
   A4SalesInvoiceSheet,
   A5ShippingLabelSheet,
@@ -73,15 +74,25 @@ import {
 import ChapterTenLaunchOpsHub, {
   type ChapterTenVariantOption,
 } from './ChapterTenLaunchOpsHub.tsx';
+import ChapterElevenPricingHub from './ChapterElevenPricingHub.tsx';
 import ChapterTwelveAccountingHub from './ChapterTwelveAccountingHub.tsx';
 import ChapterThirteenMarketplaceHub from './ChapterThirteenMarketplaceHub.tsx';
 import ChapterFourteenB2bBundleBnplHub from './ChapterFourteenB2bBundleBnplHub.tsx';
+import ChapterFifteenCrmMarketingHub from './ChapterFifteenCrmMarketingHub.tsx';
+import ChapterSixteenRepricingHub from './ChapterSixteenRepricingHub.tsx';
+import ChapterSeventeenTaxShippingHub from './ChapterSeventeenTaxShippingHub.tsx';
+import ChapterEighteenEcosystemHub from './ChapterEighteenEcosystemHub.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import FloatingSupportWidget from './FloatingSupportWidget.tsx';
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
+import type { ChapterElevenPricingSnapshot } from '../lib/pricing/currency-pricing-engine.ts';
 import type { ChapterTwelveAccountingSnapshot } from '../lib/accounting/cost-and-pricing-engine.ts';
 import type { ChapterThirteenMarketplaceSnapshot } from '../lib/marketplace/channel-sync-engine.ts';
 import type { ChapterFourteenSnapshot } from '../lib/b2b/b2b-bundle-bnpl-engine.ts';
+import type { ChapterFifteenSnapshot } from '../lib/crm/rfm-crm-engine.ts';
+import type { ChapterSixteenSnapshot } from '../lib/pricing/competitor-repricing-engine.ts';
+import type { ChapterSeventeenSnapshot } from '../lib/tax-shipping/moadian-postex-engine.ts';
+import type { ChapterEighteenSnapshot } from '../lib/ecosystem/marketplace-affiliate-engine.ts';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
@@ -651,21 +662,21 @@ const ROADMAP_CHAPTERS = [
     phase: 1,
     title: 'فرانت‌اند Mobile-First، نظرات چندمعیاره، وبلاگ سئومحور و اتصال به ترب/ایمالز',
     desc: 'اسکیمای JSON-LD، لینک‌دهی مستقیم مقالات وبلاگ به کارت محصولات، برچسب خریدار محصول و متاتگ‌های اختصاصی خزنده ترب.',
-    done: false,
+    done: true,
   },
   {
     ch: 10,
     phase: 1,
     title: 'تست هم‌زمانی، بکاپ خودکار مستقل، چت آنلاین/واتساپ و مجوزهای اینماد/شامد',
     desc: 'تست بار روی رزرو موجودی، سیاست بکاپ‌گیری روی فضای ابری مجزا و آماده‌سازی کامل برای لانچ رسمی فاز اول.',
-    done: false,
+    done: true,
   },
   {
     ch: 11,
     phase: 2,
     title: 'موتور قیمت‌گذاری ارزی، ربات تلگرام (Excel/CSV)، پیش‌نویس مدیر و کف سود',
     desc: 'دریافت نرخ ارز از API یا دستی، خواندن لیست قیمت از ربات تلگرام، ایجاد پیش‌نویس (Human-in-the-Loop)، رندسازی هوشمند و قفل کف سود.',
-    done: false,
+    done: true,
   },
   {
     ch: 12,
@@ -692,49 +703,83 @@ const ROADMAP_CHAPTERS = [
     ch: 15,
     phase: 2,
     title: 'تحلیل RFM خودکار، باشگاه مشتریان، Mini-CRM تب‌بندی‌شده و صفحه‌ساز کمپین',
-    desc: 'شناسایی مشتریان در حال ریزش و ارسال کد تخفیف بازگشت، پیامک سبد رهاشده ۲ ساعت پس از انقضای رزرو و بارگذاری تنبل پروفایل مشتری.',
-    done: false,
+    desc: 'محاسبه خودکار RFM، تبدیل امتیاز وفاداری به کوپن، پیامک سبد رهاشده ۲ ساعته و تولد، صف «موجود شد خبرم کن»، توصیه‌گر مکمل، Mini-CRM با بارگذاری تنبل و صفحه‌ساز/فرم‌ساز کمپین.',
+    done: true,
   },
   {
     ch: 16,
     phase: 3,
-    title: 'داشبورد پایش قیمت رقبا در ترب و ایمالز و قیمت‌گذاری خودکار (Repricing)',
-    desc: 'رصد نوسان قیمت رقبا و تنظیم خودکار قیمت در محدوده بالاتر از خط قرمز کف حاشیه سود (Floor Price).',
-    done: false,
+    title: 'داشبورد پایش قیمت رقبا در ترب، ایمالز و سایت‌های منتخب و Repricing ضدضرر',
+    desc: 'رصد قیمت رقبا از فید CSV، ثبت دستی، بررسی لینک ترب و ایمالز و اسکرپ سایت‌های تاییدشده، همراه با صف تایید مدیر و قفل سخت کف حاشیه سود جایگزینی.',
+    done: true,
   },
   {
     ch: 17,
     phase: 3,
-    title: 'ماژول مالیات، فاکتور رسمی حقوقی و اتصال مستقیم به سامانه مودیان و پستکس',
-    desc: 'صدور فاکتور رسمی با کد اقتصادی و شناسه ملی، ارسال به سامانه مودیان و صدور خودکار بارکد پستی از طریق API.',
-    done: false,
+    title: 'ماژول مالیات، فاکتور رسمی، سامانه مودیان و چاپ دسته‌ای لیبل پست/تیپاکس/پستکس',
+    desc: 'تفکیک فاکتور رسمی حقوقی و حقیقی با ارزش‌افزوده و شناسه ۱۳ رقمی کالا، تولید شماره مالیاتی ۲۲ کاراکتری و ارسال به کارپوشه سامانه مودیان، صدور بارکد API و چاپ دسته‌ای لیبل A5 با رهگیری.',
+    done: true,
   },
   {
     ch: 18,
     phase: 3,
-    title: 'فعال‌سازی کامل مارکت‌پلیس چندفروشندگی (Multi-Vendor) و همکاری در فروش',
-    desc: 'پنل ثبت‌نام فروشندگان همکار، محاسبه خودکار کمیسیون هر دسته و فعال‌سازی لینک‌های Affiliate روی زیرساخت آماده فصل ۱.',
-    done: false,
+    title: 'فعال‌سازی کامل مارکت‌پلیس چندفروشندگی (Multi-Vendor)، همکاری در فروش و API موبایل',
+    desc: 'پنل ثبت‌نام و تایید فروشندگان همکار با کنترل شبا، محاسبه خودکار کمیسیون هر دسته و تقسیم وجه سفارش، تسویه شبا، لینک‌های Affiliate با گارد ضدخودخریدی و API آماده‌سازی موبایل.',
+    done: true,
   },
 ];
 
 export default function ChapterOneWorkspace({
   initialSnapshot,
   initialLaunchOps = null,
+  initialPricing = null,
   initialAccounting = null,
   initialMarketplace = null,
   initialB2bBnpl = null,
+  initialCrmMarketing = null,
+  initialCompetitorRepricing = null,
+  initialTaxShipping = null,
+  initialEcosystem = null,
 }: {
   initialSnapshot: FoundationSnapshot;
   initialLaunchOps?: ChapterTenLaunchSnapshot | null;
+  initialPricing?: ChapterElevenPricingSnapshot | null;
   initialAccounting?: ChapterTwelveAccountingSnapshot | null;
   initialMarketplace?: ChapterThirteenMarketplaceSnapshot | null;
   initialB2bBnpl?: ChapterFourteenSnapshot | null;
+  initialCrmMarketing?: ChapterFifteenSnapshot | null;
+  initialCompetitorRepricing?: ChapterSixteenSnapshot | null;
+  initialTaxShipping?: ChapterSeventeenSnapshot | null;
+  initialEcosystem?: ChapterEighteenSnapshot | null;
 }) {
   const [snapshot, setSnapshot] = useState<FoundationSnapshot>(initialSnapshot);
   const [launchOps, setLaunchOps] = useState<ChapterTenLaunchSnapshot | null>(
     initialLaunchOps
   );
+  const chapterElevenStaffOptions = useMemo(
+    () =>
+      (snapshot.users || []).map((u) => ({
+        uid: u.uid,
+        fullNameFa: u.fullNameFa || u.uid,
+        roles: u.roles || [],
+      })),
+    [snapshot.users]
+  );
+  const chapterElevenSampleSkus = useMemo(
+    () => snapshot.variants.slice(0, 6).map((v) => v.sku),
+    [snapshot.variants]
+  );
+  const handleReloadFoundationSnapshot = useCallback(async () => {
+    try {
+      const res = await fetch('/api/foundation');
+      const json = await res.json();
+      if (res.ok && json.ok && json.data) {
+        setSnapshot(json.data);
+      }
+    } catch {
+      // Ignore background refresh error
+    }
+  }, []);
   const [loadingDb, setLoadingDb] = useState(false);
   const [actionMessage, setActionMessage] = useState<{
     type: 'success' | 'error';
@@ -1038,6 +1083,7 @@ export default function ChapterOneWorkspace({
       try {
         const headers: Record<string, string> = {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
         };
         if (idTokenInMemory) {
           headers.Authorization = `Bearer ${idTokenInMemory}`;
@@ -1572,16 +1618,13 @@ export default function ChapterOneWorkspace({
     try {
       const res = await fetch('/api/bff/auth/otp', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'BFF-Client',
         },
         body: JSON.stringify({
           action: 'SILENT_REFRESH',
-          sessionTokenId:
-            activeBffSession?.sessionTokenId ||
-            snapshot.authSessions?.[0]?.sessionTokenId ||
-            '',
         }),
       });
       const json = await res.json();
@@ -2036,28 +2079,36 @@ export default function ChapterOneWorkspace({
   const handleSendCheckoutOtpForCart = async () => {
     setCartBusy(true);
     try {
-      const res = await fetch('/api/bff/auth/otp/send', {
+      const res = await fetch('/api/bff/auth/otp', {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'BFF-Client',
         },
         body: JSON.stringify({
+          action: 'REQUEST_OTP',
           phone: checkoutOtpPhone,
-          provider: 'KAVENEGAR',
+          smsProvider: 'KAVENEGAR',
         }),
       });
       const json = await res.json();
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'خطا در ارسال کد تایید OTP.');
       }
-      setSnapshot(json.snapshot);
-      if (json.sandboxCodePreview) {
-        setCheckoutOtpCode(json.sandboxCodePreview);
+      if (json.data) {
+        setSnapshot(json.data);
+      }
+      const previewCode: string =
+        json.otpResult?.otpRequest?.sandboxCodePreview || '';
+      if (previewCode) {
+        setCheckoutOtpCode(previewCode);
       }
       setActionMessage({
         type: 'success',
-        text: `کد تایید OTP تسویه‌حساب ارسال و در کادر قرار گرفت (${json.sandboxCodePreview}). اکنون دکمه «تایید OTP و ادغام خودکار سبد مهمان» را بزنید.`,
+        text: previewCode
+          ? `کد تایید OTP تسویه‌حساب ارسال و در کادر قرار گرفت (${previewCode}). اکنون دکمه «تایید OTP و ادغام خودکار سبد مهمان» را بزنید.`
+          : 'کد تایید OTP تسویه‌حساب ارسال شد. اکنون دکمه «تایید OTP و ادغام خودکار سبد مهمان» را بزنید.',
       });
     } catch (err) {
       setActionMessage({
@@ -2934,6 +2985,26 @@ export default function ChapterOneWorkspace({
           </div>
         </section>
 
+        {/* CHAPTER 18 HUB: Multi-Vendor Marketplace, Category Commissions, Vendor Ledger Payouts, Affiliate Program & Mobile Readiness */}
+        <div id="ecosystem-hub" className="scroll-mt-24">
+          <ChapterEighteenEcosystemHub initialData={initialEcosystem} />
+        </div>
+
+        {/* CHAPTER 17 HUB: Tax, Official Legal/Natural Invoices, Moadian 22-Char TaxID & Post/Tipax/Postex Batch A5 Labels */}
+        <div id="tax-shipping-hub" className="scroll-mt-24">
+          <ChapterSeventeenTaxShippingHub initialData={initialTaxShipping} />
+        </div>
+
+        {/* CHAPTER 16 HUB: Competitor Price Monitoring (Torob, Emalls, Approved Custom Sites), CSV Feed & Floor-Locked Repricing */}
+        <div id="competitor-repricing-hub" className="scroll-mt-24">
+          <ChapterSixteenRepricingHub initialData={initialCompetitorRepricing} />
+        </div>
+
+        {/* CHAPTER 15 HUB: RFM Segmentation, Loyalty Club, SMS Automation (2h Cart/Birthday/Churn), Back-in-Stock, Complements, Lazy Mini-CRM & Campaign Builder */}
+        <div id="crm-marketing-hub" className="scroll-mt-24">
+          <ChapterFifteenCrmMarketingHub initialData={initialCrmMarketing} />
+        </div>
+
         {/* CHAPTER 14 HUB: B2B Wholesale Partners, Tiered Pricing, Proforma Invoices, Dynamic Bundles (Atomic Deduction) & BNPL / Credit Line */}
         <div id="b2b-bnpl-hub" className="scroll-mt-24">
           <ChapterFourteenB2bBundleBnplHub initialData={initialB2bBnpl} />
@@ -2951,12 +3022,32 @@ export default function ChapterOneWorkspace({
           <ChapterTwelveAccountingHub initialAccounting={initialAccounting} />
         </div>
 
+        {/* CHAPTER 11 HUB: Currency Pricing Engine, Telegram Excel/CSV Bot, Human-in-the-Loop Drafts & Floor-Margin Lock */}
+        <div id="currency-pricing-hub" className="scroll-mt-24">
+          <ChapterElevenPricingHub
+            initialPricing={initialPricing}
+            staffOptions={chapterElevenStaffOptions}
+            sampleSkus={chapterElevenSampleSkus}
+            onActionMessage={setActionMessage}
+            onCatalogPricesPublished={handleReloadFoundationSnapshot}
+          />
+        </div>
+
         {/* CHAPTER 10 HUB: Atomic Concurrency Test, AES-256-GCM Encrypted Backups, Enamad/Samandehi Trust Seals & SSR Legal Pages */}
         <div id="launch-ops" className="scroll-mt-24">
           <ChapterTenLaunchOpsHub
             variantOptions={chapterTenVariantOptions}
             initialLaunchOps={launchOps}
             onLaunchOpsChange={setLaunchOps}
+            onActionMessage={setActionMessage}
+          />
+        </div>
+
+        {/* CHAPTER 9 HUB: Mobile-First Storefront, Multi-Criteria Reviews & Q&A, SEO Blog, JSON-LD & Torob/Emalls Feeds */}
+        <div id="storefront-seo-hub" className="scroll-mt-24">
+          <ChapterNineStorefrontSeoHub
+            snapshot={snapshot}
+            onSnapshotUpdate={setSnapshot}
             onActionMessage={setActionMessage}
           />
         </div>

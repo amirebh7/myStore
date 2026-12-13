@@ -8,6 +8,8 @@ import {
 import { parseSupplierTextOrCsvLines } from '../../../../lib/pricing/currency-pricing-engine.ts';
 import { parseXlsxBufferToSupplierRows } from '../../../../lib/pricing/xlsx-and-api-server.ts';
 
+const MAX_TELEGRAM_FILE_BYTES = 1024 * 1024;
+
 interface TelegramWebhookUpdate {
   message?: {
     chat?: { id?: number | string };
@@ -37,12 +39,16 @@ async function downloadTelegramDocumentBuffer(fileId: string): Promise<Buffer> {
     );
   }
 
-  // فقط دامنه رسمی api.telegram.org مجاز است (جلوگیری از SSRF)
+  // فقط دامنه رسمی api.telegram.org مجاز است و ریدایرکت مسدود می‌شود (جلوگیری از SSRF)
   const getFileUrl = `https://api.telegram.org/bot${encodeURIComponent(
     botToken
   )}/getFile?file_id=${encodeURIComponent(fileId)}`;
 
-  const metaRes = await fetch(getFileUrl, { cache: 'no-store' });
+  const metaRes = await fetch(getFileUrl, {
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
   if (!metaRes.ok) {
     throw new Error('دریافت مسیر فایل از API رسمی تلگرام ناموفق بود.');
   }
@@ -53,10 +59,16 @@ async function downloadTelegramDocumentBuffer(fileId: string): Promise<Buffer> {
   };
 
   const filePath = metaJson.result?.file_path;
-  if (!metaJson.ok || !filePath || filePath.includes('..')) {
+  if (
+    !metaJson.ok ||
+    !filePath ||
+    filePath.includes('..') ||
+    filePath.includes('://') ||
+    filePath.startsWith('//')
+  ) {
     throw new Error('مسیر فایل دریافت‌شده از تلگرام معتبر نیست.');
   }
-  if ((metaJson.result?.file_size ?? 0) > 1024 * 1024) {
+  if ((metaJson.result?.file_size ?? 0) > MAX_TELEGRAM_FILE_BYTES) {
     throw new Error('حجم فایل ارسالی در تلگرام بیش از سقف امنیتی ۱ مگابایت است.');
   }
 
@@ -64,36 +76,53 @@ async function downloadTelegramDocumentBuffer(fileId: string): Promise<Buffer> {
     botToken
   )}/${filePath.replace(/^\/+/, '')}`;
 
-  const fileRes = await fetch(downloadUrl, { cache: 'no-store' });
+  const fileRes = await fetch(downloadUrl, {
+    cache: 'no-store',
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
+  });
   if (!fileRes.ok) {
     throw new Error('دانلود محتوای فایل لیست قیمت از سرور تلگرام ناموفق بود.');
   }
   const ab = await fileRes.arrayBuffer();
+  if (ab.byteLength > MAX_TELEGRAM_FILE_BYTES) {
+    throw new Error('حجم باینری فایل دانلودشده از سقف امنیتی ۱ مگابایت فراتر رفت.');
+  }
   return Buffer.from(ab);
 }
 
 /**
  * وب‌هوک رسمی ربات تلگرام تامین‌کنندگان (فصل ۱۱)
+ * - شکست بسته (Fail-Closed 503) در صورت تعریف‌نشدن TELEGRAM_WEBHOOK_SECRET
  * - بررسی امضای امنیتی X-Telegram-Bot-Api-Secret-Token با timingSafeEqual
  * - بررسی شناسه چت در فهرست سفید allowedTelegramChatIdsJson
- * - تبدیل خودکار فایل CSV/XLSX یا پیام SKU=PRICE به پیش‌نویس نیازمند تایید مدیر (هرگز انتشار مستقیم بدون تایید مدیر ندارد)
+ * - تبدیل خودکار فایل CSV/XLSX یا پیام SKU=PRICE به پیش‌نویس نیازمند تایید مدیر
  */
 export async function POST(req: NextRequest) {
   const configuredSecret = (process.env.TELEGRAM_WEBHOOK_SECRET || '').trim();
+  if (!configuredSecret) {
+    return NextResponse.json(
+      {
+        ok: false,
+        errorFa:
+          'کلید امنیتی وب‌هوک تلگرام (TELEGRAM_WEBHOOK_SECRET) در تنظیمات سرور تعریف نشده است.',
+      },
+      { status: 503 }
+    );
+  }
+
   const incomingSecret = (
     req.headers.get('x-telegram-bot-api-secret-token') || ''
   ).trim();
 
-  if (configuredSecret) {
-    if (!incomingSecret || !timingSafeCompare(incomingSecret, configuredSecret)) {
-      return NextResponse.json(
-        {
-          ok: false,
-          errorFa: 'توکن امنیتی وب‌هوک تلگرام نامعتبر است.',
-        },
-        { status: 401 }
-      );
-    }
+  if (!incomingSecret || !timingSafeCompare(incomingSecret, configuredSecret)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        errorFa: 'توکن امنیتی وب‌هوک تلگرام نامعتبر است.',
+      },
+      { status: 401 }
+    );
   }
 
   try {

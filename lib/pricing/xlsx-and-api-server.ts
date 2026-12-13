@@ -4,9 +4,11 @@ import {
   type ParsedSupplierRow,
   type SupportedCurrencyCode,
 } from './currency-pricing-engine.ts';
+import { assertSafePublicHttpsUrl } from '../security/ssrf-guard.ts';
 
 const MAX_XLSX_BYTES = 1024 * 1024; // 1MB ceiling against zip bombs
 const MAX_XML_UNCOMPRESSED_BYTES = 4 * 1024 * 1024;
+const MAX_ZIP_ENTRIES = 500;
 
 const ALLOWED_CURRENCY_API_HOSTS = new Set<string>([
   'api.navasan.tech',
@@ -62,11 +64,18 @@ function readZipEntries(buffer: Buffer): ZipEntryRecord[] {
 
   const centralDirSize = buffer.readUInt32LE(eocdOffset + 12);
   const centralDirOffset = buffer.readUInt32LE(eocdOffset + 16);
+  if (centralDirOffset >= buffer.length || centralDirOffset + centralDirSize > buffer.length) {
+    throw new Error('ساختار دایرکتوری مرکزی فایل اکسل نامعتبر است.');
+  }
+
   const entries: ZipEntryRecord[] = [];
   let cursor = centralDirOffset;
   const end = Math.min(buffer.length, centralDirOffset + centralDirSize);
 
   while (cursor + 46 <= end) {
+    if (entries.length >= MAX_ZIP_ENTRIES) {
+      throw new Error('تعداد فایل‌های داخلی اکسل بیش از سقف امنیتی مجاز است.');
+    }
     if (buffer.readUInt32LE(cursor) !== 0x02014b50) break;
     const compressionMethod = buffer.readUInt16LE(cursor + 10);
     const compressedSize = buffer.readUInt32LE(cursor + 20);
@@ -76,6 +85,7 @@ function readZipEntries(buffer: Buffer): ZipEntryRecord[] {
     const commentLength = buffer.readUInt16LE(cursor + 32);
     const localHeaderOffset = buffer.readUInt32LE(cursor + 42);
 
+    if (cursor + 46 + fileNameLength > end) break;
     const fileName = buffer
       .subarray(cursor + 46, cursor + 46 + fileNameLength)
       .toString('utf8');
@@ -226,19 +236,6 @@ export interface LiveCurrencySyncResult {
   noteFa: string;
 }
 
-function isAllowedCurrencyEndpoint(urlString: string): URL | null {
-  try {
-    const parsed = new URL(urlString);
-    if (parsed.protocol !== 'https:') return null;
-    if (!ALLOWED_CURRENCY_API_HOSTS.has(parsed.hostname.toLowerCase())) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * همگام‌سازی امن نرخ ارز (USD, EUR, AED, CNY) از API سرور با حفاظت SSRF
  * در صورت نبود کلید API روی سرور، نرخ مرجع بازار آزاد با برچسب شفاف بازگردانده می‌شود.
@@ -250,12 +247,10 @@ export async function fetchLiveCurrencyRatesFromApi(
   const configuredKey = (process.env.CURRENCY_API_KEY || '').trim();
 
   if (configuredUrl && configuredKey) {
-    const safeUrl = isAllowedCurrencyEndpoint(configuredUrl);
-    if (!safeUrl) {
-      throw new Error(
-        'آدرس CURRENCY_API_URL در فهرست دامنه‌های مجاز HTTPS نیست (حفاظت SSRF فعال است).'
-      );
-    }
+    const safeUrl = await assertSafePublicHttpsUrl(
+      configuredUrl,
+      ALLOWED_CURRENCY_API_HOSTS
+    );
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 5000);
@@ -267,6 +262,7 @@ export async function fetchLiveCurrencyRatesFromApi(
 
       const res = await fetch(targetUrl.toString(), {
         method: 'GET',
+        redirect: 'error',
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${configuredKey}`,

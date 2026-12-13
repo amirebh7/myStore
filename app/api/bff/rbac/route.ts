@@ -4,21 +4,11 @@ import {
   updateUserRbacProfile,
 } from '../../../../src/db/queries.ts';
 import { evaluateRbacAccess } from '../../../../lib/security/rbac-and-storage.ts';
-import { adminAuth } from '../../../../src/lib/firebase-admin.ts';
-
-async function resolveActorUid(req: NextRequest, fallback = 'SUPER_ADMIN_CONSOLE') {
-  const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const token = authHeader.split('Bearer ')[1];
-      const decoded = await adminAuth.verifyIdToken(token);
-      return decoded.email || decoded.uid;
-    } catch {
-      return fallback;
-    }
-  }
-  return fallback;
-}
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+  sanitizePublicErrorMessage,
+} from '../../../../lib/security/bff-actor.ts';
 
 export async function POST(req: NextRequest) {
   try {
@@ -31,7 +21,11 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const actorUid = await resolveActorUid(req);
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'STAFF-SUPER-01'
+    );
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
@@ -77,15 +71,19 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در اجرای عملیات کنترل دسترسی RBAC.'
+    );
     return NextResponse.json(
-      {
-        ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : 'خطا در اجرای عملیات کنترل دسترسی RBAC.',
-      },
-      { status: 400 }
+      { ok: false, error: message },
+      { status: message.includes('403') ? 403 : 400 }
     );
   }
 }

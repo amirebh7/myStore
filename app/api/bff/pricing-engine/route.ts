@@ -19,6 +19,10 @@ import {
   type SupportedCurrencyCode,
 } from '../../../../lib/pricing/currency-pricing-engine.ts';
 import { parseXlsxBufferToSupplierRows } from '../../../../lib/pricing/xlsx-and-api-server.ts';
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 
 function getClientIp(req: NextRequest): string {
   const fwd = req.headers.get('x-forwarded-for');
@@ -65,7 +69,11 @@ export async function POST(req: NextRequest) {
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       const file = formData.get('file');
-      const actorUid = String(formData.get('actorUid') || 'STAFF-WH2-PRC-03');
+      const { actorUid } = await resolveBffActorUid(
+        req,
+        formData.get('actorUid'),
+        'STAFF-WH2-PRC-03'
+      );
       const titleFa =
         String(formData.get('titleFa') || '').trim() ||
         'آپلود مستقیم فایل لیست قیمت تامین‌کننده';
@@ -127,7 +135,11 @@ export async function POST(req: NextRequest) {
     // ۲. عملیات‌های JSON استاندارد BFF
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
-    const actorUid = String(body.actorUid || 'STAFF-WH2-PRC-03');
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'STAFF-WH2-PRC-03'
+    );
 
     if (action === 'SYNC_CURRENCY_API') {
       const res = await syncCurrencyRatesFromApi({ actorUid, ipAddress });
@@ -282,15 +294,22 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, errorFa: error.message },
+        { status: error.statusCode }
+      );
+    }
+    const errorFa =
+      error instanceof Error
+        ? error.message
+        : 'خطا در پردازش عملیات موتور قیمت‌گذاری.';
     return NextResponse.json(
       {
         ok: false,
-        errorFa:
-          error instanceof Error
-            ? error.message
-            : 'خطا در پردازش عملیات موتور قیمت‌گذاری.',
+        errorFa,
       },
-      { status: 400 }
+      { status: errorFa.includes('403') ? 403 : 400 }
     );
   }
 }

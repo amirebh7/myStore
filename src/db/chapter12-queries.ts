@@ -17,6 +17,7 @@ import {
   warehouses,
 } from './schema.ts';
 import { evaluateRbacAccess } from '../../lib/security/rbac-roles.ts';
+import { assertSafePublicHttpsUrl } from '../../lib/security/ssrf-guard.ts';
 import {
   buildRtlExcelXml,
   type ExcelColumnSpec,
@@ -816,6 +817,7 @@ async function tryFetchLiveUsdFromConfiguredApi(): Promise<{
       'آدرس FX_RATE_API_URL نامعتبر یا غیرامن است؛ تنها آدرس‌های عمومی HTTPS مجاز هستند.'
     );
   }
+  const safeTarget = await assertSafePublicHttpsUrl(validated.url);
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -826,8 +828,9 @@ async function tryFetchLiveUsdFromConfiguredApi(): Promise<{
     headers['X-API-Key'] = apiKey;
   }
 
-  const response = await fetch(validated.url, {
+  const response = await fetch(safeTarget.toString(), {
     method: 'GET',
+    redirect: 'error',
     headers,
     signal: AbortSignal.timeout(5000),
     cache: 'no-store',

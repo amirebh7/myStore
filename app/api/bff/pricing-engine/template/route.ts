@@ -1,8 +1,14 @@
 import { NextResponse } from 'next/server';
 import { db } from '../../../../../src/db/index.ts';
 import { productVariants } from '../../../../../src/db/schema.ts';
+import { sanitizeSpreadsheetCell } from '../../../../../lib/reports/excel-exporter.ts';
 
 export const dynamic = 'force-dynamic';
+
+function csvCell(value: unknown): string {
+  const safe = sanitizeSpreadsheetCell(value).replaceAll('"', '""');
+  return `"${safe}"`;
+}
 
 /**
  * دانلود نمونه استاندارد فایل CSV لیست قیمت تامین‌کنندگان با SKUهای واقعی فروشگاه
@@ -75,7 +81,7 @@ export async function GET() {
     'sku,price,currency_or_toman,replacement_cost_toman,note',
     ...rows.map(
       (r) =>
-        `${r.sku},${r.price},${r.unit},${r.replacement},"${r.note.replaceAll('"', '""')}"`
+        `${csvCell(r.sku)},${r.price},${csvCell(r.unit)},${r.replacement},${csvCell(r.note)}`
     ),
   ];
 
@@ -87,6 +93,7 @@ export async function GET() {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition':
         'attachment; filename="foolad-gholleh-supplier-price-template.csv"',
+      'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     },
   });

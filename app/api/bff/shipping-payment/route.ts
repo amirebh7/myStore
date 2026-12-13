@@ -7,6 +7,10 @@ import {
   triggerThreeStageShipmentSms,
   updateShippingLogisticsConfig,
 } from '../../../../src/db/queries.ts';
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 
 /**
  * لایه BFF فصل ۶ — محاسبه‌گر هوشمند هزینه ارسال پست/تیپاکس (+ درصد حاشیه اضافه ادمین)،
@@ -30,7 +34,11 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || '');
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const actorUid = String(body.actorUid || 'STAFF-SUPER-01');
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'STAFF-SUPER-01'
+    );
 
     if (action === 'CALCULATE_SHIPPING') {
       const quoteSummary = await calculateShippingQuotesForCart({
@@ -160,10 +168,19 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
         : 'خطای داخلی در سرور BFF لجستیک و درگاه شاپرکی فصل ۶.';
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: message },
+      { status: message.includes('403') ? 403 : 400 }
+    );
   }
 }

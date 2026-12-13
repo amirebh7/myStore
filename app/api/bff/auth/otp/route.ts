@@ -2,15 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   getChapterOneFoundationSnapshot,
   requestOtpForPhone,
+  revokeBffSession,
   silentRefreshBffSession,
   verifyOtpAndCreateBffSession,
 } from '../../../../../src/db/queries.ts';
 import {
   buildBffClearCookieHeader,
   buildBffHttpOnlyCookieHeader,
+  isHttpsRequest,
+  maskSessionTokenPreview,
   signBffSessionToken,
   verifyBffSessionCookieValue,
 } from '../../../../../lib/security/rbac-and-storage.ts';
+import { sanitizePublicErrorMessage } from '../../../../../lib/security/bff-actor.ts';
 
 function extractClientIp(req: NextRequest): string {
   const forwarded = req.headers.get('x-forwarded-for');
@@ -22,7 +26,7 @@ function extractClientIp(req: NextRequest): string {
 
 export async function POST(req: NextRequest) {
   try {
-    // بررسی هدر امنیتی CSRF برای لایه BFF (مطابق دستورالعمل SecureCoder)
+    // بررسی هدر امنیتی CSRF برای لایه BFF
     const requestedWith = req.headers.get('x-requested-with');
     if (requestedWith !== 'BFF-Client') {
       return NextResponse.json(
@@ -37,6 +41,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const ipAddress = extractClientIp(req);
     const userAgent = req.headers.get('user-agent') || 'Browser-Client';
+    const isHttps = isHttpsRequest(req);
 
     if (body.action === 'REQUEST_OTP') {
       const result = await requestOtpForPhone({
@@ -46,9 +51,16 @@ export async function POST(req: NextRequest) {
         simulateFloodAttack: Boolean(body.simulateFloodAttack),
       });
       const snapshot = await getChapterOneFoundationSnapshot();
+      const { codeHash: _omittedHash, ...safeOtpRequest } = result.otpRequest;
       return NextResponse.json({
         ok: true,
-        otpResult: result,
+        otpResult: {
+          ...result,
+          otpRequest: {
+            ...safeOtpRequest,
+            codeHash: '[PROTECTED_SHA256_HMAC]',
+          },
+        },
         data: snapshot,
       });
     }
@@ -68,28 +80,32 @@ export async function POST(req: NextRequest) {
         ok: true,
         authenticatedUser: verified.user,
         bffSession: {
-          sessionTokenId: verified.session.sessionTokenId,
+          sessionTokenId: maskSessionTokenPreview(verified.session.sessionTokenId),
           expiresAt: verified.session.expiresAt,
-          cookieFlags: 'HttpOnly; Secure; SameSite=None; Partitioned',
+          cookieFlags: isHttps
+            ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+            : 'HttpOnly; SameSite=Lax',
         },
         data: snapshot,
       });
 
-      res.headers.set('Set-Cookie', buildBffHttpOnlyCookieHeader(signedToken));
+      res.headers.set(
+        'Set-Cookie',
+        buildBffHttpOnlyCookieHeader(signedToken, 86400, isHttps)
+      );
       return res;
     }
 
     if (body.action === 'SILENT_REFRESH') {
       const cookieVal = req.cookies.get('fg_bff_session')?.value;
-      const verifiedTokenId =
-        verifyBffSessionCookieValue(cookieVal) ||
-        String(body.sessionTokenId || '');
+      const verifiedTokenId = verifyBffSessionCookieValue(cookieVal);
 
       if (!verifiedTokenId) {
         return NextResponse.json(
           {
             ok: false,
-            error: 'نشست فعالی در کوکی HttpOnly یا درخواست یافت نشد.',
+            error:
+              'نشست امضاشده معتبری در کوکی HttpOnly یافت نشد (نوسازی نشست بدون کوکی امضاشده مجاز نیست).',
           },
           { status: 401 }
         );
@@ -101,20 +117,32 @@ export async function POST(req: NextRequest) {
 
       const res = NextResponse.json({
         ok: true,
-        bffSession: refreshed,
+        bffSession: {
+          ...refreshed,
+          sessionTokenId: maskSessionTokenPreview(refreshed.sessionTokenId),
+        },
         data: snapshot,
       });
-      res.headers.set('Set-Cookie', buildBffHttpOnlyCookieHeader(signedToken));
+      res.headers.set(
+        'Set-Cookie',
+        buildBffHttpOnlyCookieHeader(signedToken, 86400, isHttps)
+      );
       return res;
     }
 
     if (body.action === 'LOGOUT_BFF') {
+      const cookieVal = req.cookies.get('fg_bff_session')?.value;
+      const verifiedTokenId = verifyBffSessionCookieValue(cookieVal);
+      if (verifiedTokenId) {
+        await revokeBffSession(verifiedTokenId, ipAddress);
+      }
+
       const snapshot = await getChapterOneFoundationSnapshot();
       const res = NextResponse.json({
         ok: true,
         data: snapshot,
       });
-      res.headers.set('Set-Cookie', buildBffClearCookieHeader());
+      res.headers.set('Set-Cookie', buildBffClearCookieHeader(isHttps));
       return res;
     }
 
@@ -127,10 +155,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : 'خطا در پردازش احراز هویت OTP در لایه BFF.',
+        error: sanitizePublicErrorMessage(
+          error,
+          'خطا در پردازش احراز هویت OTP در لایه BFF.'
+        ),
         data: snapshot,
       },
       { status: 400 }

@@ -11,6 +11,7 @@ import {
   users,
 } from './schema.ts';
 import { evaluateRbacAccess } from '../../lib/security/rbac-roles.ts';
+import { assertSafePublicHttpsUrl } from '../../lib/security/ssrf-guard.ts';
 import {
   buildRtlExcelXml,
   type ExcelColumnSpec,
@@ -1146,8 +1147,10 @@ export async function runChannelPriceAndStockSync(params: {
       const validated = validateSafeMarketplaceApiUrl(apiUrl, chCode);
       if (validated.valid && validated.url) {
         try {
-          await fetch(validated.url, {
+          const safeTarget = await assertSafePublicHttpsUrl(validated.url);
+          await fetch(safeTarget.toString(), {
             method: 'GET',
+            redirect: 'error',
             headers: {
               Authorization: `Bearer ${apiToken}`,
               Accept: 'application/json',

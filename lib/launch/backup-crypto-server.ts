@@ -23,11 +23,18 @@ function getBackupEncryptionKey(): Buffer {
 }
 
 function getBackupTicketSigningSecret(): string {
-  const configured =
-    process.env.BFF_SESSION_SECRET?.trim() ||
-    process.env.BACKUP_ENCRYPTION_KEY?.trim();
-  if (configured && configured.length >= 16) {
-    return configured;
+  const dedicated = process.env.BACKUP_TICKET_SECRET?.trim();
+  if (dedicated && dedicated.length >= 16) {
+    return dedicated;
+  }
+  const baseSecret =
+    process.env.BACKUP_ENCRYPTION_KEY?.trim() ||
+    process.env.BFF_SESSION_SECRET?.trim();
+  if (baseSecret && baseSecret.length >= 16) {
+    return crypto
+      .createHmac('sha256', baseSecret)
+      .update('fg-backup-download-ticket-v1')
+      .digest('hex');
   }
   if (!global._fgBackupTicketSecret) {
     global._fgBackupTicketSecret = crypto.randomBytes(32).toString('hex');

@@ -7,6 +7,10 @@ import {
   revalidateAndRestoreAbandonedCart,
   triggerBullMq30MinExpirySimulation,
 } from '../../../../src/db/queries.ts';
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 
 function getClientIp(req: NextRequest): string {
   const forwarded = req.headers.get('x-forwarded-for');
@@ -33,7 +37,11 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body.action || '');
     const ipAddress = getClientIp(req);
-    const actorUid = String(body.actorUid || 'GUEST-CHECKOUT-CLIENT');
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'GUEST-CHECKOUT-CLIENT'
+    );
     const sessionKey = String(body.sessionKey || 'GUEST-CART-1404-001');
 
     if (action === 'ADD_OR_UPDATE_ITEM') {
@@ -128,6 +136,12 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message

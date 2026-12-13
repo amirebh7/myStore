@@ -1483,4 +1483,502 @@ export const b2bCreditInstallments = pgTable('b2b_credit_installments', {
   settledByUid: text('settled_by_uid'),
 });
 
+// ============================================================================
+// جداول فصل ۱۵: تحلیل RFM، باشگاه مشتریان، پیامک خودکار، خبرم کن، Mini-CRM و صفحه‌ساز
+// ============================================================================
+
+// ۶۱. جدول پروفایل مشتریان و سگمنت RFM (CRM Customer Profiles - فصل ۱۵)
+export const crmCustomerProfiles = pgTable('crm_customer_profiles', {
+  id: serial('id').primaryKey(),
+  customerCode: text('customer_code').notNull().unique(),
+  fullNameFa: text('full_name_fa').notNull(),
+  mobilePhone: text('mobile_phone').notNull().unique(),
+  birthdayJalaliFa: text('birthday_jalali_fa').default('').notNull(),
+  cityFa: text('city_fa').default('تهران').notNull(),
+  totalOrdersCount: integer('total_orders_count').default(0).notNull(),
+  totalSpendToman: integer('total_spend_toman').default(0).notNull(),
+  lastOrderDaysAgo: integer('last_order_days_ago').default(0).notNull(),
+  rScore: integer('r_score').default(3).notNull(),
+  fScore: integer('f_score').default(1).notNull(),
+  mScore: integer('m_score').default(1).notNull(),
+  rfmSegment: text('rfm_segment').default('POTENTIAL').notNull(), // CHAMPIONS | LOYAL | POTENTIAL | AT_RISK | HIBERNATING
+  loyaltyPoints: integer('loyalty_points').default(0).notNull(),
+  loyaltyTierFa: text('loyalty_tier_fa').default('برنزی').notNull(),
+  abandonedCartHoursAgo: integer('abandoned_cart_hours_ago'),
+  abandonedCartSku: text('abandoned_cart_sku'),
+  abandonedCartValueToman: integer('abandoned_cart_value_toman').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۶۲. جدول دفترچه امتیازهای باشگاه مشتریان (Loyalty Point Ledgers - فصل ۱۵)
+export const loyaltyPointLedgers = pgTable('loyalty_point_ledgers', {
+  id: serial('id').primaryKey(),
+  txCode: text('tx_code').notNull().unique(),
+  customerId: integer('customer_id')
+    .references(() => crmCustomerProfiles.id)
+    .notNull(),
+  customerCode: text('customer_code').notNull(),
+  deltaPoints: integer('delta_points').notNull(),
+  reasonFa: text('reason_fa').notNull(),
+  couponCodeIssued: text('coupon_code_issued'),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۶۳. جدول یادداشت‌های همکاران در Mini-CRM (CRM Customer Notes - فصل ۱۵)
+export const crmCustomerNotes = pgTable('crm_customer_notes', {
+  id: serial('id').primaryKey(),
+  customerId: integer('customer_id')
+    .references(() => crmCustomerProfiles.id)
+    .notNull(),
+  customerCode: text('customer_code').notNull(),
+  noteTextFa: text('note_text_fa').notNull(),
+  categoryFa: text('category_fa').default('پیگیری فروش').notNull(),
+  authorUid: text('author_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۶۴. جدول لاگ اتوماسیون پیامکی (سبد رهاشده ۲ ساعته، تولد، ریزش و موجودی - فصل ۱۵)
+export const marketingAutomationLogs = pgTable('marketing_automation_logs', {
+  id: serial('id').primaryKey(),
+  logCode: text('log_code').notNull().unique(),
+  idempotencyKey: text('idempotency_key').notNull().unique(),
+  triggerType: text('trigger_type').notNull(), // ABANDONED_CART_2H | BIRTHDAY_GREETING | RFM_CHURN_WINBACK | RESTOCK_ALERT
+  customerCode: text('customer_code').notNull(),
+  mobilePhone: text('mobile_phone').notNull(),
+  discountCode: text('discount_code'),
+  messageFa: text('message_fa').notNull(),
+  deliveryStatus: text('delivery_status').default('SIMULATED').notNull(), // SENT_LIVE | SIMULATED
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۶۵. جدول صف انتظار «موجود شد خبرم کن» (Back-in-Stock Alerts - فصل ۱۵)
+export const backInStockAlerts = pgTable('back_in_stock_alerts', {
+  id: serial('id').primaryKey(),
+  alertCode: text('alert_code').notNull().unique(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  productTitleFa: text('product_title_fa').notNull(),
+  customerNameFa: text('customer_name_fa').notNull(),
+  mobilePhone: text('mobile_phone').notNull(),
+  status: text('status').default('WAITING').notNull(), // WAITING | NOTIFIED | CONVERTED
+  notifiedAt: timestamp('notified_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۶۶. جدول قوانین توصیه‌گر کالاهای مکمل (Product Complements - فصل ۱۵)
+export const productComplements = pgTable('product_complements', {
+  id: serial('id').primaryKey(),
+  ruleCode: text('rule_code').notNull().unique(),
+  sourceVariantId: integer('source_variant_id').notNull(),
+  sourceSku: text('source_sku').notNull(),
+  sourceTitleFa: text('source_title_fa').notNull(),
+  targetVariantId: integer('target_variant_id').notNull(),
+  targetSku: text('target_sku').notNull(),
+  targetTitleFa: text('target_title_fa').notNull(),
+  reasonFa: text('reason_fa').notNull(),
+  bundleDiscountPercent: integer('bundle_discount_percent').default(5).notNull(),
+  coOccurrenceRatePercent: integer('co_occurrence_rate_percent')
+    .default(42)
+    .notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۶۷. جدول صفحات کمپین و فرم‌ساز ساختاریافته (Campaign Landing Pages - فصل ۱۵)
+export const campaignLandingPages = pgTable('campaign_landing_pages', {
+  id: serial('id').primaryKey(),
+  campaignCode: text('campaign_code').notNull().unique(),
+  slug: text('slug').notNull().unique(),
+  titleFa: text('title_fa').notNull(),
+  subtitleFa: text('subtitle_fa').notNull(),
+  heroCtaLabelFa: text('hero_cta_label_fa').notNull(),
+  discountCode: text('discount_code').default('').notNull(),
+  featuredSkusJson: jsonb('featured_skus_json')
+    .$type<string[]>()
+    .default([])
+    .notNull(),
+  benefitsJson: jsonb('benefits_json').$type<string[]>().default([]).notNull(),
+  formFieldsJson: jsonb('form_fields_json')
+    .$type<
+      Array<{
+        key: string;
+        labelFa: string;
+        type: 'text' | 'tel' | 'select';
+        required: boolean;
+        options?: string[];
+      }>
+    >()
+    .default([])
+    .notNull(),
+  status: text('status').default('PUBLISHED').notNull(), // PUBLISHED | DRAFT
+  submissionsCount: integer('submissions_count').default(0).notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۶۸. جدول ثبت سرنخ‌ها و ورودی‌های فرم کمپین (Campaign Form Submissions - فصل ۱۵)
+export const campaignFormSubmissions = pgTable('campaign_form_submissions', {
+  id: serial('id').primaryKey(),
+  submissionCode: text('submission_code').notNull().unique(),
+  campaignCode: text('campaign_code').notNull(),
+  slug: text('slug').notNull(),
+  customerNameFa: text('customer_name_fa').notNull(),
+  mobilePhone: text('mobile_phone').notNull(),
+  answersJson: jsonb('answers_json')
+    .$type<Record<string, string>>()
+    .default({})
+    .notNull(),
+  linkedCustomerCode: text('linked_customer_code').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ============================================================================
+// جداول فصل ۱۶: پایش قیمت رقبا (ترب، ایمالز و سایت‌های منتخب)، Repricing و کف سود
+// ============================================================================
+
+// ۶۹. جدول اهداف و لینک‌های پایش قیمت رقبا (Competitor Monitor Targets - فصل ۱۶)
+export const competitorMonitorTargets = pgTable('competitor_monitor_targets', {
+  id: serial('id').primaryKey(),
+  targetCode: text('target_code').notNull().unique(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  sourceChannel: text('source_channel').notNull(), // TOROB | EMALLS | CUSTOM_SITE
+  competitorNameFa: text('competitor_name_fa').notNull(),
+  targetUrl: text('target_url').notNull(),
+  hostname: text('hostname').notNull(),
+  priceSelectorHint: text('price_selector_hint').default('').notNull(),
+  isDomainApproved: boolean('is_domain_approved').default(true).notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  lastScrapedAt: timestamp('last_scraped_at'),
+  lastScrapeStatus: text('last_scrape_status').default('PENDING').notNull(), // SUCCESS | SIMULATED | FAILED | PENDING
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۷۰. جدول مشاهدات قیمتی رقبا (Competitor Price Snapshots - فصل ۱۶)
+export const competitorPriceSnapshots = pgTable('competitor_price_snapshots', {
+  id: serial('id').primaryKey(),
+  snapshotCode: text('snapshot_code').notNull().unique(),
+  targetCode: text('target_code').notNull(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  sourceChannel: text('source_channel').notNull(), // TOROB | EMALLS | CUSTOM_SITE | CSV_FEED
+  sellerNameFa: text('seller_name_fa').notNull(),
+  observedPriceToman: integer('observed_price_toman').notNull(),
+  inStock: boolean('in_stock').default(true).notNull(),
+  captureMethod: text('capture_method').default('URL_SCRAPE').notNull(), // URL_SCRAPE | CSV_FEED | MANUAL
+  scrapeMode: text('scrape_mode').default('SANDBOX_SIMULATED').notNull(), // LIVE_FETCH | SANDBOX_SIMULATED | FEED_IMPORT
+  sourceUrl: text('source_url').default('').notNull(),
+  capturedByUid: text('captured_by_uid').notNull(),
+  capturedAt: timestamp('captured_at').defaultNow().notNull(),
+});
+
+// ۷۱. جدول قوانین تغییر قیمت خودکار و کف سود (Repricing Rules - فصل ۱۶)
+export const repricingRules = pgTable('repricing_rules', {
+  id: serial('id').primaryKey(),
+  variantId: integer('variant_id').notNull().unique(),
+  sku: text('sku').notNull(),
+  strategyMode: text('strategy_mode').default('UNDERCUT_FIXED').notNull(), // UNDERCUT_FIXED | MATCH_LOWEST | MANUAL_LOCK
+  undercutStepToman: integer('undercut_step_toman').default(50000).notNull(),
+  roundingStepToman: integer('rounding_step_toman').default(10000).notNull(),
+  minMarginPercent: integer('min_margin_percent').default(10).notNull(),
+  requireManagerApproval: boolean('require_manager_approval').default(true).notNull(),
+  ignoreOutOfStockCompetitors: boolean('ignore_out_of_stock_competitors')
+    .default(true)
+    .notNull(),
+  isActive: boolean('is_active').default(true).notNull(),
+  updatedByUid: text('updated_by_uid').notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۷۲. جدول پیش‌نویس‌های تغییر قیمت جهت تایید مدیر (Repricing Drafts - فصل ۱۶)
+export const repricingDrafts = pgTable('repricing_drafts', {
+  id: serial('id').primaryKey(),
+  draftCode: text('draft_code').notNull().unique(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  productTitleFa: text('product_title_fa').notNull(),
+  currentPriceToman: integer('current_price_toman').notNull(),
+  lowestCompetitorPriceToman: integer('lowest_competitor_price_toman').notNull(),
+  lowestCompetitorSourceFa: text('lowest_competitor_source_fa').notNull(),
+  replacementCostToman: integer('replacement_cost_toman').notNull(),
+  floorPriceToman: integer('floor_price_toman').notNull(),
+  proposedPriceToman: integer('proposed_price_toman').notNull(),
+  floorLockTriggered: boolean('floor_lock_triggered').default(false).notNull(),
+  status: text('status').default('PENDING_APPROVAL').notNull(), // PENDING_APPROVAL | APPLIED | REJECTED
+  reasonFa: text('reason_fa').notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  reviewedByUid: text('reviewed_by_uid'),
+  reviewedAt: timestamp('reviewed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۷۳. جدول هشدارهای رقابت غیرمنصفانه زیر کف سود (Competitor Unfair Alerts - فصل ۱۶)
+export const competitorUnfairAlerts = pgTable('competitor_unfair_alerts', {
+  id: serial('id').primaryKey(),
+  alertCode: text('alert_code').notNull().unique(),
+  variantId: integer('variant_id').notNull(),
+  sku: text('sku').notNull(),
+  productTitleFa: text('product_title_fa').notNull(),
+  competitorSellerFa: text('competitor_seller_fa').notNull(),
+  sourceChannel: text('source_channel').notNull(),
+  competitorPriceToman: integer('competitor_price_toman').notNull(),
+  floorPriceToman: integer('floor_price_toman').notNull(),
+  gapBelowFloorToman: integer('gap_below_floor_toman').notNull(),
+  status: text('status').default('OPEN').notNull(), // OPEN | ACKNOWLEDGED | DISMISSED
+  noteFa: text('note_fa').default('').notNull(),
+  resolvedByUid: text('resolved_by_uid'),
+  resolvedAt: timestamp('resolved_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۷۴. جدول پروفایل مالیاتی فروشنده (Taxpayer Profile - فصل ۱۷)
+export const taxpayerProfiles = pgTable('taxpayer_profiles', {
+  id: serial('id').primaryKey(),
+  profileCode: text('profile_code').notNull().unique(),
+  memoryId: text('memory_id').notNull(),
+  sellerTitleFa: text('seller_title_fa').notNull(),
+  sellerLegalNationalId: text('seller_legal_national_id').notNull(),
+  sellerEconomicCode: text('seller_economic_code').notNull(),
+  sellerPostalCode: text('seller_postal_code').notNull(),
+  sellerAddressFa: text('seller_address_fa').notNull(),
+  defaultVatRate: integer('default_vat_rate').default(10).notNull(),
+  carpooshehEndpoint: text('carpoosheh_endpoint').default('https://tp.tax.gov.ir/requestsmanager').notNull(),
+  sandboxMode: boolean('sandbox_mode').default(true).notNull(),
+  updatedByUid: text('updated_by_uid'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۷۵. جدول نگاشت شناسه ۱۳ رقمی کالا در سامانه مودیان (SSTID Mapping - فصل ۱۷)
+export const taxProductMappings = pgTable('tax_product_mappings', {
+  id: serial('id').primaryKey(),
+  variantId: integer('variant_id').notNull().unique(),
+  sku: text('sku').notNull().unique(),
+  productTitleFa: text('product_title_fa').notNull(),
+  sstid: text('sstid').notNull(),
+  sstidTitleFa: text('sstid_title_fa').notNull(),
+  measurementUnitFa: text('measurement_unit_fa').default('عدد').notNull(),
+  vatRate: integer('vat_rate').default(10).notNull(),
+  isExempt: boolean('is_exempt').default(false).notNull(),
+  updatedByUid: text('updated_by_uid'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۷۶. جدول فاکتورهای رسمی حقوقی و حقیقی (Official Tax Invoices - فصل ۱۷)
+export const officialTaxInvoices = pgTable('official_tax_invoices', {
+  id: serial('id').primaryKey(),
+  invoiceNumber: text('invoice_number').notNull().unique(),
+  orderNumber: text('order_number').notNull(),
+  invoiceType: text('invoice_type').notNull(), // TYPE_1_LEGAL | TYPE_2_NATURAL
+  buyerTypeFa: text('buyer_type_fa').notNull(),
+  buyerNameFa: text('buyer_name_fa').notNull(),
+  buyerNationalOrLegalId: text('buyer_national_or_legal_id').default('').notNull(),
+  buyerEconomicCode: text('buyer_economic_code').default('').notNull(),
+  buyerPostalCode: text('buyer_postal_code').default('').notNull(),
+  buyerPhone: text('buyer_phone').default('').notNull(),
+  buyerAddressFa: text('buyer_address_fa').default('').notNull(),
+  itemsJson: jsonb('items_json').$type<
+    Array<{
+      variantId: number;
+      sku: string;
+      titleFa: string;
+      sstid: string;
+      qty: number;
+      unitPriceToman: number;
+      discountToman: number;
+      vatRate: number;
+      vatAmountToman: number;
+      lineTotalToman: number;
+    }>
+  >().notNull(),
+  subtotalToman: integer('subtotal_toman').notNull(),
+  discountTotalToman: integer('discount_total_toman').default(0).notNull(),
+  vatTotalToman: integer('vat_total_toman').notNull(),
+  payableTotalToman: integer('payable_total_toman').notNull(),
+  taxId22: text('tax_id_22').notNull().unique(),
+  serialNumber10: text('serial_number_10').notNull(),
+  moadianStatus: text('moadian_status').default('READY_TO_SEND').notNull(), // READY_TO_SEND | SENT_TO_MOADIAN | ACCEPTED | REJECTED
+  moadianReferenceCode: text('moadian_reference_code'),
+  moadianMessageFa: text('moadian_message_fa').default('').notNull(),
+  issuedByUid: text('issued_by_uid').notNull(),
+  sentAt: timestamp('sent_at'),
+  settledAt: timestamp('settled_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۷۷. جدول لاگ ارسال و استعلام کارپوشه مودیان (Moadian Submission Logs - فصل ۱۷)
+export const moadianSubmissionLogs = pgTable('moadian_submission_logs', {
+  id: serial('id').primaryKey(),
+  logCode: text('log_code').notNull().unique(),
+  invoiceId: integer('invoice_id').notNull(),
+  invoiceNumber: text('invoice_number').notNull(),
+  taxId22: text('tax_id_22').notNull(),
+  actionType: text('action_type').notNull(), // GENERATE_TAX_ID | SEND_CARPOOSHEH | INQUIRE_STATUS
+  statusAfter: text('status_after').notNull(),
+  referenceCode: text('reference_code'),
+  payloadSnapshotJson: jsonb('payload_snapshot_json').$type<Record<string, unknown>>().notNull(),
+  responseMessageFa: text('response_message_fa').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۷۸. جدول مرسولات پستی، بارکد API و چاپ دسته‌ای لیبل A5 (Courier Shipments - فصل ۱۷)
+export const courierShipments = pgTable('courier_shipments', {
+  id: serial('id').primaryKey(),
+  shipmentCode: text('shipment_code').notNull().unique(),
+  orderNumber: text('order_number').notNull(),
+  originWarehouseId: integer('origin_warehouse_id').notNull(),
+  originWarehouseNameFa: text('origin_warehouse_name_fa').notNull(),
+  carrierCode: text('carrier_code').notNull(), // POST | TIPAX | POSTEX
+  serviceNameFa: text('service_name_fa').notNull(),
+  recipientNameFa: text('recipient_name_fa').notNull(),
+  recipientPhone: text('recipient_phone').notNull(),
+  destinationCityFa: text('destination_city_fa').notNull(),
+  recipientAddressFa: text('recipient_address_fa').notNull(),
+  recipientPostalCode: text('recipient_postal_code').notNull(),
+  weightGrams: integer('weight_grams').notNull(),
+  declaredValueToman: integer('declared_value_toman').notNull(),
+  quotedShippingToman: integer('quoted_shipping_toman').notNull(),
+  estimatedDaysFa: text('estimated_days_fa').notNull(),
+  trackingBarcode: text('tracking_barcode'),
+  apiProviderRef: text('api_provider_ref'),
+  shipmentStatus: text('shipment_status').default('PENDING_BARCODE').notNull(), // PENDING_BARCODE | BARCODE_ISSUED | LABEL_PRINTED | IN_TRANSIT | DELIVERED
+  batchPrintCount: integer('batch_print_count').default(0).notNull(),
+  lastPrintedAt: timestamp('last_printed_at'),
+  trackingHistoryJson: jsonb('tracking_history_json').$type<
+    Array<{
+      timeIso: string;
+      locationFa: string;
+      statusFa: string;
+    }>
+  >().default([]).notNull(),
+  itemsSummaryJson: jsonb('items_summary_json').$type<
+    Array<{
+      sku: string;
+      titleFa: string;
+      qty: number;
+      unitPriceToman: number;
+      serialCode?: string | null;
+    }>
+  >().default([]).notNull(),
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۷۹. جدول درخواست و پروفایل فروشندگان همکار مارکت‌پلیس (Vendor Applications - فصل ۱۸)
+export const vendorApplications = pgTable('vendor_applications', {
+  id: serial('id').primaryKey(),
+  vendorCode: text('vendor_code').notNull().unique(),
+  linkedVendorId: integer('linked_vendor_id'),
+  shopNameFa: text('shop_name_fa').notNull(),
+  ownerNameFa: text('owner_name_fa').notNull(),
+  entityType: text('entity_type').notNull(), // REAL_PERSON | LEGAL_COMPANY
+  nationalOrLegalId: text('national_or_legal_id').notNull(),
+  mobile: text('mobile').notNull(),
+  shebaNumber: text('sheba_number').notNull(),
+  primaryCategorySlug: text('primary_category_slug').notNull(),
+  cityFa: text('city_fa').notNull(),
+  customCommissionPercent: integer('custom_commission_percent'),
+  status: text('status').default('PENDING').notNull(), // PENDING | APPROVED | SUSPENDED
+  reviewedByUid: text('reviewed_by_uid'),
+  reviewedAt: timestamp('reviewed_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۸۰. جدول قوانین کارمزد و کمیسیون دسته‌بندی‌ها (Category Commission Rules - فصل ۱۸)
+export const categoryCommissionRules = pgTable('category_commission_rules', {
+  id: serial('id').primaryKey(),
+  categorySlug: text('category_slug').notNull().unique(),
+  categoryTitleFa: text('category_title_fa').notNull(),
+  domainType: text('domain_type').notNull(), // CONSTRUCTION_TOOLS | CAMPING_GEAR
+  commissionPercent: integer('commission_percent').notNull(),
+  paymentGatewayFeePercent: doublePrecision('payment_gateway_fee_percent').default(1.2).notNull(),
+  commissionVatPercent: integer('commission_vat_percent').default(10).notNull(),
+  settlementCycleDays: integer('settlement_cycle_days').default(7).notNull(),
+  updatedByUid: text('updated_by_uid'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+// ۸۱. جدول دفتر کل مالی فروشندگان مارکت‌پلیس (Vendor Ledger Entries - فصل ۱۸)
+export const vendorLedgerEntries = pgTable('vendor_ledger_entries', {
+  id: serial('id').primaryKey(),
+  entryCode: text('entry_code').notNull().unique(),
+  vendorCode: text('vendor_code').notNull(),
+  vendorNameFa: text('vendor_name_fa').notNull(),
+  orderNumber: text('order_number').notNull(),
+  categorySlug: text('category_slug').notNull(),
+  grossAmountToman: integer('gross_amount_toman').notNull(),
+  commissionRatePercent: integer('commission_rate_percent').notNull(),
+  marketplaceCommissionToman: integer('marketplace_commission_toman').notNull(),
+  commissionVatToman: integer('commission_vat_toman').notNull(),
+  gatewayFeeToman: integer('gateway_fee_toman').notNull(),
+  netVendorPayoutToman: integer('net_vendor_payout_toman').notNull(),
+  payoutStatus: text('payout_status').default('AVAILABLE_FOR_PAYOUT').notNull(), // HELD_IN_ESCROW | AVAILABLE_FOR_PAYOUT | SETTLED
+  payoutReferenceCode: text('payout_reference_code'),
+  settledByUid: text('settled_by_uid'),
+  settledAt: timestamp('settled_at'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۸۲. جدول همکاران فروش و بازاریابان (Affiliate Partners - فصل ۱۸)
+export const affiliatePartners = pgTable('affiliate_partners', {
+  id: serial('id').primaryKey(),
+  affiliateCode: text('affiliate_code').notNull().unique(),
+  partnerNameFa: text('partner_name_fa').notNull(),
+  mobile: text('mobile').notNull(),
+  nationalCode: text('national_code').notNull(),
+  shebaNumber: text('sheba_number').notNull(),
+  channelTitleFa: text('channel_title_fa').notNull(),
+  commissionPercent: integer('commission_percent').default(5).notNull(),
+  clicksCount: integer('clicks_count').default(0).notNull(),
+  conversionsCount: integer('conversions_count').default(0).notNull(),
+  totalEarnedToman: integer('total_earned_toman').default(0).notNull(),
+  paidOutToman: integer('paid_out_toman').default(0).notNull(),
+  status: text('status').default('ACTIVE').notNull(), // ACTIVE | PAUSED
+  createdByUid: text('created_by_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۸۳. جدول رویدادهای کمیسیون همکاری در فروش (Affiliate Commission Events - فصل ۱۸)
+export const affiliateCommissionEvents = pgTable('affiliate_commission_events', {
+  id: serial('id').primaryKey(),
+  eventCode: text('event_code').notNull().unique(),
+  affiliateCode: text('affiliate_code').notNull(),
+  partnerNameFa: text('partner_name_fa').notNull(),
+  orderNumber: text('order_number').notNull(),
+  buyerMobile: text('buyer_mobile').notNull(),
+  orderNetAmountToman: integer('order_net_amount_toman').notNull(),
+  commissionPercent: integer('commission_percent').notNull(),
+  commissionAmountToman: integer('commission_amount_toman').notNull(),
+  fraudCheckStatus: text('fraud_check_status').default('PASSED').notNull(), // PASSED | BLOCKED_SELF_REFERRAL
+  payoutStatus: text('payout_status').default('APPROVED_PAYABLE').notNull(), // BLOCKED | PENDING_COOLING_OFF | APPROVED_PAYABLE | PAID
+  payoutReferenceCode: text('payout_reference_code'),
+  noteFa: text('note_fa').default('').notNull(),
+  actorUid: text('actor_uid').notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+// ۸۴. جدول آماده‌سازی API و نسخه‌های اپلیکیشن موبایل (Mobile App Readiness Config - فصل ۱۸)
+export const mobileAppConfigs = pgTable('mobile_app_configs', {
+  id: serial('id').primaryKey(),
+  configKey: text('config_key').notNull().unique(),
+  androidLatestVersion: text('android_latest_version').default('1.4.0').notNull(),
+  androidMinSupportedVersion: text('android_min_supported_version').default('1.2.0').notNull(),
+  iosLatestVersion: text('ios_latest_version').default('1.4.0').notNull(),
+  iosMinSupportedVersion: text('ios_min_supported_version').default('1.2.0').notNull(),
+  deepLinkScheme: text('deep_link_scheme').default('fajrgostar://').notNull(),
+  universalLinkDomain: text('universal_link_domain').default('https://fajrgostar.ir').notNull(),
+  mobileApiEnabled: boolean('mobile_api_enabled').default(true).notNull(),
+  pushNotificationsEnabled: boolean('push_notifications_enabled').default(true).notNull(),
+  forceUpdateMessageFa: text('force_update_message_fa').default('نسخه جدید اپلیکیشن ابزار و کمپینگ فجر گستر منتشر شده است.').notNull(),
+  updatedByUid: text('updated_by_uid'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+
+
 

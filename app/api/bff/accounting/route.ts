@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq } from 'drizzle-orm';
-import { adminAuth } from '../../../../src/lib/firebase-admin.ts';
-import { verifyBffSessionCookieValue } from '../../../../lib/security/rbac-and-storage.ts';
-import { db } from '../../../../src/db/index.ts';
-import { authSessions, users } from '../../../../src/db/schema.ts';
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 import {
   generateChapterTwelveExcelReport,
   getChapterTwelveAccountingSnapshot,
@@ -20,52 +19,6 @@ function extractClientIp(req: NextRequest): string {
   return (
     req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
   );
-}
-
-async function resolveAuthenticatedOrConsoleActorUid(
-  req: NextRequest,
-  bodyActorUid: unknown
-): Promise<string> {
-  // ۱. اولویت با Firebase Bearer Token تاییدشده در سرور
-  const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice('Bearer '.length).trim();
-    if (token) {
-      try {
-        const decoded = await adminAuth.verifyIdToken(token);
-        if (decoded?.uid) return decoded.uid;
-      } catch {
-        // ادامه به لایه بعدی نشست
-      }
-    }
-  }
-
-  // ۲. بررسی کوکی HttpOnly نشست لایه BFF
-  const cookieVal = req.cookies.get('fg_bff_session')?.value;
-  const sessionTokenId = verifyBffSessionCookieValue(cookieVal);
-  if (sessionTokenId) {
-    try {
-      const [session] = await db
-        .select()
-        .from(authSessions)
-        .where(eq(authSessions.sessionTokenId, sessionTokenId))
-        .limit(1);
-      if (session && !session.isRevoked && session.expiresAt > new Date()) {
-        const [u] = await db
-          .select()
-          .from(users)
-          .where(eq(users.id, session.userId))
-          .limit(1);
-        if (u?.uid) return u.uid;
-      }
-    } catch {
-      // ادامه در صورت عدم دسترسی موقت به دیتابیس نشست
-    }
-  }
-
-  // ۳. شناسه اپراتور انتخابی در سوئیچر RBAC پنل مدیریت (بررسی مجوز در سرور انجام می‌شود)
-  const rawUid = typeof bodyActorUid === 'string' ? bodyActorUid.trim() : '';
-  return rawUid || 'STAFF-SUPER-01';
 }
 
 function resolveErrorStatus(message: string): number {
@@ -113,9 +66,10 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
     const ipAddress = extractClientIp(req);
-    const actorUid = await resolveAuthenticatedOrConsoleActorUid(
+    const { actorUid } = await resolveBffActorUid(
       req,
-      body.actorUid
+      body.actorUid,
+      'STAFF-SUPER-01'
     );
 
     if (action === 'SYNC_USD_FX_RATE') {
@@ -272,6 +226,12 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message

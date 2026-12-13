@@ -3,21 +3,10 @@ import {
   createDualModeMediaAsset,
   getChapterOneFoundationSnapshot,
 } from '../../../../src/db/queries.ts';
-import { adminAuth } from '../../../../src/lib/firebase-admin.ts';
-
-async function resolveActorUid(req: NextRequest, fallback = 'CONTENT_MANAGER_01') {
-  const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const token = authHeader.split('Bearer ')[1];
-      const decoded = await adminAuth.verifyIdToken(token);
-      return decoded.email || decoded.uid;
-    } catch {
-      return fallback;
-    }
-  }
-  return fallback;
-}
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 
 export async function POST(req: NextRequest) {
   try {
@@ -30,7 +19,11 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const actorUid = await resolveActorUid(req);
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'CONTENT_MANAGER_01'
+    );
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
@@ -56,6 +49,12 @@ export async function POST(req: NextRequest) {
       data: snapshot,
     });
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     return NextResponse.json(
       {
         ok: false,

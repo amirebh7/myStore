@@ -5,6 +5,7 @@ import path from 'path';
 // کلید امضای نشست BFF در حافظه سرور (بدون هاردکد کردن کلید ثابت)
 declare global {
   var _bffRuntimeSecret: string | undefined;
+  var _fgDemoS3Secret: string | undefined;
 }
 
 function getBffSigningSecret(): string {
@@ -248,18 +249,43 @@ export function verifyBffSessionCookieValue(
   return tokenId;
 }
 
-export function buildBffHttpOnlyCookieHeader(signedValue: string, maxAgeSeconds = 86400): string {
-  return `fg_bff_session=${signedValue}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`;
+export function maskSessionTokenPreview(sessionTokenId: string): string {
+  const clean = String(sessionTokenId || '');
+  if (clean.length <= 14) return 'bff_••••';
+  return `${clean.slice(0, 10)}••••${clean.slice(-4)}`;
 }
 
-export function buildBffClearCookieHeader(): string {
-  return `fg_bff_session=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`;
+export function isHttpsRequest(req: {
+  headers: Headers;
+  nextUrl?: { protocol?: string };
+}): boolean {
+  const forwardedProto = req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+  if (forwardedProto) return forwardedProto === 'https';
+  return req.nextUrl?.protocol === 'https:';
+}
+
+export function buildBffHttpOnlyCookieHeader(
+  signedValue: string,
+  maxAgeSeconds = 86400,
+  isHttps = true
+): string {
+  if (isHttps) {
+    return `fg_bff_session=${signedValue}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`;
+  }
+  return `fg_bff_session=${signedValue}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
+}
+
+export function buildBffClearCookieHeader(isHttps = true): string {
+  if (isHttps) {
+    return `fg_bff_session=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`;
+  }
+  return `fg_bff_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
 }
 
 export function hashOtpCode(code: string, phone: string): string {
   return crypto
-    .createHash('sha256')
-    .update(`${phone}:${code}:fg_otp_salt`)
+    .createHmac('sha256', getBffSigningSecret())
+    .update(`${phone}:${code}:fg_otp_v2`)
     .digest('hex');
 }
 
@@ -354,8 +380,10 @@ export function generateS3PresignedPutUrl(params: {
   const bucket = process.env.S3_BUCKET || 'foolad-gholleh-media';
   const region = process.env.S3_REGION || 'ir-thr-at1';
   const accessKey = process.env.S3_ACCESS_KEY || 'ARVAN_LIARA_DEMO_KEY';
-  const secretKey =
-    process.env.S3_SECRET_KEY || getBffSigningSecret().slice(0, 32);
+  if (!global._fgDemoS3Secret) {
+    global._fgDemoS3Secret = crypto.randomBytes(24).toString('hex');
+  }
+  const secretKey = process.env.S3_SECRET_KEY || global._fgDemoS3Secret;
 
   const categoryPrefix =
     params.mediaCategory === 'UNBOXING_VIDEO'

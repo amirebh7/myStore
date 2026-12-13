@@ -47,6 +47,7 @@ import { evaluateRbacAccess } from '../../lib/security/rbac-roles.ts';
 import {
   generateS3PresignedPutUrl,
   hashOtpCode,
+  maskSessionTokenPreview,
   storeFileOnRunflareLiaraVolume,
 } from '../../lib/security/rbac-and-storage.ts';
 
@@ -1439,8 +1440,14 @@ export async function getChapterOneFoundationSnapshot() {
       orders: orderRows,
       auditLogs: auditRows,
       users: userRows,
-      otpRequests: otpRows,
-      authSessions: sessionRows,
+      otpRequests: otpRows.map((o) => ({
+        ...o,
+        codeHash: '[PROTECTED_SHA256_HMAC]',
+      })),
+      authSessions: sessionRows.map((s) => ({
+        ...s,
+        sessionTokenId: maskSessionTokenPreview(s.sessionTokenId),
+      })),
       mediaAssets: mediaRows,
       priceInquiries: inquiryRows,
       serialNumbers: serialRows,
@@ -1517,6 +1524,9 @@ export async function getChapterOneFoundationSnapshot() {
         ),
         printTemplates: [],
         adminReportExports: [],
+        productReviews: [],
+        productQuestions: [],
+        blogPosts: [],
       };
     }
 
@@ -1885,8 +1895,8 @@ export async function silentRefreshBffSession(
       .from(authSessions)
       .where(eq(authSessions.sessionTokenId, sessionTokenId));
 
-    if (!existing || existing.isRevoked) {
-      throw new Error('نشست کاربری معتبر نیست یا قبلاً باطل شده است.');
+    if (!existing || existing.isRevoked || existing.expiresAt <= new Date()) {
+      throw new Error('نشست کاربری معتبر نیست، منقضی شده یا قبلاً باطل شده است.');
     }
 
     const nextExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -1919,6 +1929,40 @@ export async function silentRefreshBffSession(
   }
 }
 
+export async function revokeBffSession(
+  sessionTokenId: string,
+  ipAddress: string
+) {
+  try {
+    const [existing] = await db
+      .select()
+      .from(authSessions)
+      .where(eq(authSessions.sessionTokenId, sessionTokenId))
+      .limit(1);
+
+    if (!existing || existing.isRevoked) {
+      return;
+    }
+
+    await db
+      .update(authSessions)
+      .set({ isRevoked: true })
+      .where(eq(authSessions.id, existing.id));
+
+    await db.insert(auditLogs).values({
+      actorUid: existing.phone,
+      actorRole: 'BFF_SESSION',
+      action: 'BFF_SESSION_REVOKED',
+      entityType: 'AUTH_SESSION',
+      entityId: existing.sessionTokenId,
+      diffJson: { revokedAt: new Date().toISOString() },
+      ipAddress,
+    });
+  } catch (error) {
+    console.error('Failed to revoke BFF session:', error);
+  }
+}
+
 /**
  * فصل ۲ — به‌روزرسانی چندنقشی (Multi-Role RBAC) و انبارهای مجاز کارمند
  */
@@ -1930,6 +1974,25 @@ export async function updateUserRbacProfile(params: {
   ipAddress: string;
 }) {
   try {
+    // بررسی الزامی دسترسی مدیرکل (SUPER_ADMIN) پیش از تغییر نقش هر کارمند
+    const [actorUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.uid, params.actorUid))
+      .limit(1);
+
+    const rbacDecision = evaluateRbacAccess({
+      userRoles: actorUser?.roles ?? [],
+      allowedWarehouseIds: actorUser?.allowedWarehouseIds ?? [],
+      permissionCode: 'MANAGE_SYSTEM',
+    });
+
+    if (!rbacDecision.allowed) {
+      throw new Error(
+        `خطای دسترسی RBAC (403 Forbidden): تغییر نقش کاربران فقط توسط مدیرکل (SUPER_ADMIN) مجاز است. ${rbacDecision.reasonFa}`
+      );
+    }
+
     const [current] = await db
       .select()
       .from(users)
@@ -1967,7 +2030,12 @@ export async function updateUserRbacProfile(params: {
 
     return updated;
   } catch (error) {
-    if (error instanceof Error) throw error;
+    if (
+      error instanceof Error &&
+      (error.message.includes('403') || error.message.includes('یافت نشد'))
+    ) {
+      throw error;
+    }
     throw new Error('خطا در به‌روزرسانی نقش‌ها و دسترسی انبارها.', {
       cause: error,
     });
@@ -2247,10 +2315,7 @@ async function enforceWarehouseRbacGuard(
     .where(eq(users.id, staffUserId));
 
   if (!staff) {
-    return {
-      actorUid: fallbackActorUid,
-      actorRole: 'WAREHOUSE_MANAGER',
-    };
+    throw new Error('خطای دسترسی RBAC (403): اپراتور انبار انتخاب‌شده در سیستم یافت نشد.');
   }
 
   const decision = evaluateRbacAccess({

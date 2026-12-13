@@ -12,7 +12,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const token = authHeader.split('Bearer ')[1];
+    const token = authHeader.slice('Bearer '.length).trim();
+    if (!token) {
+      return NextResponse.json(
+        { error: 'توکن احراز هویت خالی یا نامعتبر است.' },
+        { status: 401 }
+      );
+    }
     const decoded = await adminAuth.verifyIdToken(token);
     const dbUser = await getOrCreateUser(
       decoded.uid,

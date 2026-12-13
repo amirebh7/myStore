@@ -6,6 +6,10 @@ import {
   recordAdminReportExport,
   updatePrintTemplateSettings,
 } from '../../../../src/db/chapter8-queries.ts';
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 
 /**
  * لایه BFF فصل ۸ — پنل ادمین فارسی، ذخیره قالب چاپ A5/A4 با فونت قابل تغییر، تغییر وضعیت گروهی بسته‌ها و خروجی واقعی Excel
@@ -28,7 +32,11 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || '');
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const actorUid = String(body.actorUid || 'STAFF-SUPER-01');
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'STAFF-SUPER-01'
+    );
 
     if (action === 'SAVE_PRINT_TEMPLATE') {
       const templateKey =
@@ -153,10 +161,19 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
         : 'خطای داخلی در لایه BFF پنل مدیریت فصل ۸.';
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: message },
+      { status: message.includes('403') ? 403 : 400 }
+    );
   }
 }

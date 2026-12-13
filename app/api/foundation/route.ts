@@ -4,21 +4,11 @@ import {
   seedChapterOneFoundation,
   simulateSilentReservation,
 } from '../../../src/db/queries.ts';
-import { adminAuth } from '../../../src/lib/firebase-admin.ts';
-
-async function resolveActorUid(req: NextRequest, fallback = 'GUEST_INSPECTOR') {
-  const authHeader = req.headers.get('authorization');
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    try {
-      const token = authHeader.split('Bearer ')[1];
-      const decoded = await adminAuth.verifyIdToken(token);
-      return decoded.email || decoded.uid;
-    } catch {
-      return fallback;
-    }
-  }
-  return fallback;
-}
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+  sanitizePublicErrorMessage,
+} from '../../../lib/security/bff-actor.ts';
 
 export async function GET() {
   try {
@@ -32,10 +22,10 @@ export async function GET() {
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : 'خطا در خواندن داده‌های پایه فصل ۱ از دیتابیس.',
+        error: sanitizePublicErrorMessage(
+          error,
+          'خطا در خواندن داده‌های پایه فصل ۱ از دیتابیس.'
+        ),
       },
       { status: 500 }
     );
@@ -44,8 +34,23 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const requestedWith = req.headers.get('x-requested-with');
+    if (requestedWith !== 'BFF-Client') {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'درخواست نامعتبر: هدر امنیتی X-Requested-With لایه BFF الزامی است.',
+        },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
-    const actorUid = await resolveActorUid(req, 'CHAPTER1_TESTER');
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'CHAPTER1_TESTER'
+    );
 
     if (body.action === 'RESEED') {
       await seedChapterOneFoundation(actorUid);
@@ -67,14 +72,17 @@ export async function POST(req: NextRequest) {
       data: snapshot,
     });
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     console.error('POST /api/foundation error:', error);
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : 'خطا در اجرای عملیات دیتابیس.',
+        error: sanitizePublicErrorMessage(error, 'خطا در اجرای عملیات دیتابیس.'),
       },
       { status: 400 }
     );

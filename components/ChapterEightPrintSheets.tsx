@@ -88,6 +88,7 @@ export function resolvePrintCssFont(fontCode: string): string {
 const CARRIER_LABEL_FA: Record<string, string> = {
   POST: 'پست پیشتاز جمهوری اسلامی ایران',
   TIPAX: 'تیپاکس (ارسال سریع بین‌شهری)',
+  POSTEX: 'پستکس (هاب تجمیعی ارسال هوشمند)',
   MASHHAD_COURIER: 'پیک موتوری سریع شهری مشهد',
 };
 

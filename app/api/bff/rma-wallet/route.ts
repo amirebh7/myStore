@@ -10,6 +10,10 @@ import {
   spendWalletBalanceOnCart,
   submitRmaTrackingOrSimulate72hExpiry,
 } from '../../../../src/db/chapter7-queries.ts';
+import {
+  BffAuthenticationError,
+  resolveBffActorUid,
+} from '../../../../lib/security/bff-actor.ts';
 
 /**
  * لایه BFF فصل ۷ — چرخه ۵ مرحله‌ای مرجوعی کالا (RMA)، دفتر کل کیف پول داخلی و احراز هویت مقطعی api.ir
@@ -32,7 +36,11 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || '');
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const actorUid = String(body.actorUid || 'STAFF-SUPER-01');
+    const { actorUid } = await resolveBffActorUid(
+      req,
+      body.actorUid,
+      'STAFF-SUPER-01'
+    );
 
     if (action === 'CREATE_RMA_REQUEST') {
       const reasonRaw = String(body.reasonCode || 'TECHNICAL_DEFECT');
@@ -263,10 +271,19 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
         : 'خطای داخلی در لایه BFF مرجوعی، کیف پول و api.ir فصل ۷.';
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return NextResponse.json(
+      { ok: false, error: message },
+      { status: message.includes('403') ? 403 : 400 }
+    );
   }
 }

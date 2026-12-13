@@ -90,6 +90,7 @@ export async function verifyTripleIdentityWithApiIr(
       const [shahkarResp, cardMatchResp] = await Promise.all([
         fetch(`${baseUrl}/Shahkar`, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${serverToken}`,
@@ -102,6 +103,7 @@ export async function verifyTripleIdentityWithApiIr(
         }),
         fetch(`${baseUrl}/CardToNationalCode`, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${serverToken}`,
