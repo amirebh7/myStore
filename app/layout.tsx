@@ -1,17 +1,48 @@
 import type { Metadata } from 'next';
+import localFont from 'next/font/local';
 import {
-  Vazirmatn,
   JetBrains_Mono,
   Readex_Pro,
   Noto_Naskh_Arabic,
 } from 'next/font/google';
 import './globals.css';
 
-const vazirmatn = Vazirmatn({
-  subsets: ['arabic', 'latin'],
-  weight: ['400', '500', '600', '700'],
+const vazirmatn = localFont({
+  src: [
+    {
+      path: './fonts/vazir/Vazirmatn-Light.woff2',
+      weight: '300',
+      style: 'normal',
+    },
+    {
+      path: './fonts/vazir/Vazirmatn-Regular.woff2',
+      weight: '400',
+      style: 'normal',
+    },
+    {
+      path: './fonts/vazir/Vazirmatn-Medium.woff2',
+      weight: '500',
+      style: 'normal',
+    },
+    {
+      path: './fonts/vazir/Vazirmatn-SemiBold.woff2',
+      weight: '600',
+      style: 'normal',
+    },
+    {
+      path: './fonts/vazir/Vazirmatn-Bold.woff2',
+      weight: '700',
+      style: 'normal',
+    },
+    {
+      path: './fonts/vazir/Vazirmatn-ExtraBold.woff2',
+      weight: '800',
+      style: 'normal',
+    },
+  ],
   variable: '--font-vazirmatn',
   display: 'swap',
+  fallback: ['Tahoma', 'Arial', 'sans-serif'],
 });
 
 const jetbrainsMono = JetBrains_Mono({
