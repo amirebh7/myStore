@@ -14,6 +14,13 @@ import {
   maskSessionTokenPreview,
   signBffSessionToken,
 } from '../../../../lib/security/rbac-and-storage.ts';
+import {
+  findPreviewUser,
+  hashPasswordScrypt,
+  savePreviewSession,
+  savePreviewUser,
+  verifyPasswordScrypt,
+} from '../../../../lib/security/session-store.ts';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -35,12 +42,6 @@ function extractClientIp(req: NextRequest): string {
     return forwarded.split(',')[0].trim();
   }
   return '127.0.0.1';
-}
-
-function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
-  return `${salt}:${derived}`;
 }
 
 export async function POST(req: NextRequest) {
@@ -111,6 +112,7 @@ export async function POST(req: NextRequest) {
     const isHttps = isHttpsRequest(req);
     const maxAgeSeconds = rememberMe ? 86400 * 14 : 86400;
     const sessionTokenId = `bff_${crypto.randomBytes(18).toString('hex')}`;
+    const lookupKey = normalizedPhone || normalizedEmail!;
     const uid = normalizedPhone
       ? `USER_MOBILE_${normalizedPhone}`
       : `USER_EMAIL_${crypto
@@ -126,22 +128,37 @@ export async function POST(req: NextRequest) {
       phone: string | null;
       fullNameFa: string | null;
       roles: string[];
+      allowedWarehouseIds: number[];
     } | null = null;
 
-    try {
-      const existing = normalizedPhone
-        ? await db
-            .select()
-            .from(users)
-            .where(eq(users.phone, normalizedPhone))
-            .limit(1)
-        : await db
-            .select()
-            .from(users)
-            .where(eq(users.email, normalizedEmail!))
-            .limit(1);
+    if (action === 'REGISTER') {
+      const existingPreview = findPreviewUser(lookupKey);
+      if (existingPreview) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              'این شماره موبایل یا ایمیل قبلاً ثبت شده است. لطفاً از بخش ورود به حساب کاربری اقدام کنید.',
+          },
+          { status: 409 }
+        );
+      }
 
-      if (action === 'REGISTER') {
+      const passwordHash = hashPasswordScrypt(password);
+
+      try {
+        const existing = normalizedPhone
+          ? await db
+              .select()
+              .from(users)
+              .where(eq(users.phone, normalizedPhone))
+              .limit(1)
+          : await db
+              .select()
+              .from(users)
+              .where(eq(users.email, normalizedEmail!))
+              .limit(1);
+
         if (existing[0]) {
           return NextResponse.json(
             {
@@ -171,7 +188,7 @@ export async function POST(req: NextRequest) {
         await db.insert(authSessions).values({
           sessionTokenId,
           userId: created.id,
-          phone: normalizedPhone || normalizedEmail!,
+          phone: lookupKey,
           ipAddress,
           userAgent,
           expiresAt: new Date(Date.now() + maxAgeSeconds * 1000),
@@ -184,13 +201,48 @@ export async function POST(req: NextRequest) {
           entityType: 'USER',
           entityId: String(created.id),
           diffJson: {
-            passwordDigestPrefix: hashPassword(password).slice(0, 12),
             identifierType: normalizedPhone ? 'MOBILE' : 'EMAIL',
           },
           ipAddress,
         });
-      } else {
+      } catch {
+        // Graceful fallback when Cloud SQL socket is not attached in preview
+      }
+
+      savePreviewUser({
+        uid: dbUser?.uid || uid,
+        email: dbUser?.email || normalizedEmail!,
+        phone: dbUser?.phone ?? normalizedPhone,
+        fullNameFa: dbUser?.fullNameFa || fullNameFa!.trim(),
+        passwordHash,
+        roles: dbUser?.roles || ['CUSTOMER'],
+        allowedWarehouseIds: dbUser?.allowedWarehouseIds || [],
+        createdAt: new Date().toISOString(),
+      });
+    } else {
+      const previewUser = findPreviewUser(lookupKey);
+
+      try {
+        const existing = normalizedPhone
+          ? await db
+              .select()
+              .from(users)
+              .where(eq(users.phone, normalizedPhone))
+              .limit(1)
+          : await db
+              .select()
+              .from(users)
+              .where(eq(users.email, normalizedEmail!))
+              .limit(1);
+
         if (existing[0]) {
+          if (previewUser && !verifyPasswordScrypt(password, previewUser.passwordHash)) {
+            return NextResponse.json(
+              { ok: false, error: 'رمز عبور واردشده نادرست است.' },
+              { status: 401 }
+            );
+          }
+
           const [updated] = await db
             .update(users)
             .set({ lastLoginAt: new Date() })
@@ -201,18 +253,54 @@ export async function POST(req: NextRequest) {
           await db.insert(authSessions).values({
             sessionTokenId,
             userId: updated.id,
-            phone: normalizedPhone || normalizedEmail!,
+            phone: lookupKey,
             ipAddress,
             userAgent,
             expiresAt: new Date(Date.now() + maxAgeSeconds * 1000),
           });
+        } else if (!previewUser) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                'حساب کاربری با این مشخصات یافت نشد. لطفاً ابتدا ثبت‌نام کنید.',
+            },
+            { status: 401 }
+          );
+        }
+      } catch {
+        if (!previewUser) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                'حساب کاربری با این مشخصات یافت نشد. لطفاً ابتدا ثبت‌نام کنید.',
+            },
+            { status: 401 }
+          );
         }
       }
-    } catch {
-      // Graceful fallback when Cloud SQL socket is not attached in local preview
+
+      if (previewUser && !verifyPasswordScrypt(password, previewUser.passwordHash)) {
+        return NextResponse.json(
+          { ok: false, error: 'رمز عبور واردشده نادرست است.' },
+          { status: 401 }
+        );
+      }
+
+      if (!dbUser && previewUser) {
+        dbUser = {
+          id: 0,
+          uid: previewUser.uid,
+          email: previewUser.email,
+          phone: previewUser.phone,
+          fullNameFa: previewUser.fullNameFa,
+          roles: previewUser.roles,
+          allowedWarehouseIds: previewUser.allowedWarehouseIds,
+        };
+      }
     }
 
-    const signedToken = signBffSessionToken(sessionTokenId);
     const resolvedUser = dbUser || {
       id: 0,
       uid,
@@ -224,8 +312,22 @@ export async function POST(req: NextRequest) {
           ? `کاربر ${normalizedPhone}`
           : normalizedEmail!.split('@')[0]),
       roles: ['CUSTOMER'],
+      allowedWarehouseIds: [],
     };
 
+    const expiresAt = new Date(Date.now() + maxAgeSeconds * 1000).toISOString();
+    savePreviewSession({
+      sessionTokenId,
+      uid: resolvedUser.uid,
+      email: resolvedUser.email,
+      phone: resolvedUser.phone,
+      fullNameFa: resolvedUser.fullNameFa || 'کاربر گرامی',
+      roles: resolvedUser.roles,
+      allowedWarehouseIds: resolvedUser.allowedWarehouseIds,
+      expiresAt,
+    });
+
+    const signedToken = signBffSessionToken(sessionTokenId);
     const res = NextResponse.json({
       ok: true,
       action,

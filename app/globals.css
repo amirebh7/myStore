@@ -25,6 +25,9 @@
   --color-brand-danger: var(--brand-danger);
   --color-brand-danger-soft: var(--brand-danger-soft);
   --color-brand-danger-border: var(--brand-danger-border);
+  --color-brand-warning: var(--brand-warning);
+  --color-brand-warning-soft: var(--brand-warning-soft);
+  --color-brand-warning-border: var(--brand-warning-border);
 }
 
 @layer base {

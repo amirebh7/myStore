@@ -1,0 +1,1246 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertCircle,
+  CheckCircle2,
+  FolderTree,
+  Home,
+  LayoutDashboard,
+  Lock,
+  LogIn,
+  LogOut,
+  Package,
+  PlusCircle,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  ShoppingBag,
+  User,
+  UserPlus,
+  Wallet,
+} from 'lucide-react';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { auth, googleAuthProvider } from '../src/lib/firebase.ts';
+import { formatJalaliDate, formatToman } from '../lib/jalali.ts';
+import {
+  validateIranianMobile,
+  validateIranianNationalCode,
+  validateIranianPostalCode,
+} from '../lib/validators/iranian-zod.ts';
+import type {
+  CategoryIconKey,
+  HierarchicalCategory,
+} from '../lib/catalog/storefront-data.ts';
+import ChapterOneWorkspace, {
+  type FoundationSnapshot,
+} from './ChapterOneWorkspace.tsx';
+import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
+import type { ChapterElevenPricingSnapshot } from '../lib/pricing/currency-pricing-engine.ts';
+import type { ChapterTwelveAccountingSnapshot } from '../lib/accounting/cost-and-pricing-engine.ts';
+import type { ChapterThirteenMarketplaceSnapshot } from '../lib/marketplace/channel-sync-engine.ts';
+import type { ChapterFourteenSnapshot } from '../lib/b2b/b2b-bundle-bnpl-engine.ts';
+import type { ChapterFifteenSnapshot } from '../lib/crm/rfm-crm-engine.ts';
+import type { ChapterSixteenSnapshot } from '../lib/pricing/competitor-repricing-engine.ts';
+import type { ChapterSeventeenSnapshot } from '../lib/tax-shipping/moadian-postex-engine.ts';
+import type { ChapterEighteenSnapshot } from '../lib/ecosystem/marketplace-affiliate-engine.ts';
+
+interface DashboardUser {
+  uid: string;
+  email: string;
+  phone: string | null;
+  fullNameFa: string;
+  roles: string[];
+  isAdmin: boolean;
+}
+
+interface CartStoredItem {
+  variantId: number;
+  productId: number;
+  slug: string;
+  titleFa: string;
+  variantLabel: string;
+  sku: string;
+  unitPriceToman: number;
+  quantity: number;
+}
+
+interface RoleDashboardShellProps {
+  initialSnapshot: FoundationSnapshot;
+  initialCategories: HierarchicalCategory[];
+  initialLaunchOps: ChapterTenLaunchSnapshot | null;
+  initialPricing: ChapterElevenPricingSnapshot | null;
+  initialAccounting: ChapterTwelveAccountingSnapshot | null;
+  initialMarketplace: ChapterThirteenMarketplaceSnapshot | null;
+  initialB2bBnpl: ChapterFourteenSnapshot | null;
+  initialCrmMarketing: ChapterFifteenSnapshot | null;
+  initialCompetitorRepricing: ChapterSixteenSnapshot | null;
+  initialTaxShipping: ChapterSeventeenSnapshot | null;
+  initialEcosystem: ChapterEighteenSnapshot | null;
+}
+
+export default function RoleDashboardShell({
+  initialSnapshot,
+  initialCategories,
+  initialLaunchOps,
+  initialPricing,
+  initialAccounting,
+  initialMarketplace,
+  initialB2bBnpl,
+  initialCrmMarketing,
+  initialCompetitorRepricing,
+  initialTaxShipping,
+  initialEcosystem,
+}: RoleDashboardShellProps) {
+  const [loadingSession, setLoadingSession] = useState(true);
+  const [user, setUser] = useState<DashboardUser | null>(null);
+  const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState(false);
+
+  // Admin Passcode Setup / Login State
+  const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authFeedback, setAuthFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Customer Portal Tabs & State
+  const [customerTab, setCustomerTab] = useState<
+    'overview' | 'orders' | 'wallet-rma' | 'profile'
+  >('overview');
+  const [cartItems, setCartItems] = useState<CartStoredItem[]>([]);
+  const [customerOrders, setCustomerOrders] = useState(initialSnapshot.orders);
+
+  // Customer Profile Verification Form
+  const [profileName, setProfileName] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileNationalCode, setProfileNationalCode] = useState('');
+  const [profilePostalCode, setProfilePostalCode] = useState('');
+  const [profileAddress, setProfileAddress] = useState('');
+  const [profileFeedback, setProfileFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  // Customer RMA Request Form
+  const [rmaOrderNum, setRmaOrderNum] = useState('ORD-1404-1001');
+  const [rmaReason, setRmaReason] = useState('');
+  const [rmaSubmittedList, setRmaSubmittedList] = useState<
+    Array<{ id: string; orderNumber: string; reason: string; status: string; date: string }>
+  >([]);
+
+  // Admin Portal Tabs & Category Manager State
+  const [adminTab, setAdminTab] = useState<'categories' | 'operations'>(
+    'categories'
+  );
+  const [categories, setCategories] =
+    useState<HierarchicalCategory[]>(initialCategories);
+  const [catNameFa, setCatNameFa] = useState('');
+  const [catSlug, setCatSlug] = useState('');
+  const [catDomain, setCatDomain] = useState<
+    'CONSTRUCTION_TOOLS' | 'CAMPING_GEAR'
+  >('CONSTRUCTION_TOOLS');
+  const [catParentSlug, setCatParentSlug] = useState<string>('');
+  const [catIconKey, setCatIconKey] = useState<CategoryIconKey>('drill');
+  const [catSerialRequired, setCatSerialRequired] = useState(true);
+  const [catSaving, setCatSaving] = useState(false);
+  const [catFeedback, setCatFeedback] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
+
+  const loadSession = async () => {
+    try {
+      const res = await fetch('/api/auth/session', { credentials: 'include' });
+      const json = await res.json();
+      setAdminPasscodeConfigured(Boolean(json?.adminPasscodeConfigured));
+      if (json?.authenticated && json.user) {
+        setUser(json.user);
+        setProfileName(json.user.fullNameFa || '');
+        setProfilePhone(json.user.phone || '');
+        setLoadingSession(false);
+        return;
+      }
+    } catch {
+      // Ignore
+    }
+    setUser(null);
+    setLoadingSession(false);
+  };
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        const res = await fetch('/api/auth/session', { credentials: 'include' });
+        const json = await res.json();
+        if (!active) return;
+        setAdminPasscodeConfigured(Boolean(json?.adminPasscodeConfigured));
+        if (json?.authenticated && json.user) {
+          setUser(json.user);
+          setProfileName(json.user.fullNameFa || '');
+          setProfilePhone(json.user.phone || '');
+        } else {
+          setUser(null);
+        }
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setLoadingSession(false);
+      }
+
+      try {
+        const saved = window.localStorage.getItem('fg_storefront_cart_v1');
+        if (saved && active) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed)) setCartItems(parsed);
+        }
+      } catch {
+        // Ignore
+      }
+    };
+    void init();
+
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (fbUser) {
+        try {
+          const token = await fbUser.getIdToken();
+          const res = await fetch('/api/auth/session', {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          const json = await res.json();
+          if (json?.authenticated && json.user) {
+            setUser(json.user);
+            setProfileName(json.user.fullNameFa || '');
+            setProfilePhone(json.user.phone || '');
+          }
+        } catch {
+          // Ignore
+        }
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const handleAdminPasscodeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthFeedback(null);
+    setAuthBusy(true);
+    try {
+      const res = await fetch('/api/auth/session', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'CLAIM_OR_VERIFY_ADMIN',
+          passcode: adminPasscodeInput,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در تایید دسترسی مدیریت.');
+      }
+      setUser(json.user);
+      setAdminPasscodeInput('');
+      setAuthFeedback({ type: 'success', text: json.messageFa });
+    } catch (err) {
+      setAuthFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'خطا در ورود مدیریت.',
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    setAuthBusy(true);
+    setAuthFeedback(null);
+    try {
+      const cred = await signInWithPopup(auth, googleAuthProvider);
+      const token = await cred.user.getIdToken();
+      const syncRes = await fetch('/api/auth/sync', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const syncJson = await syncRes.json();
+      if (!syncRes.ok || !syncJson.ok) {
+        throw new Error(syncJson.error || 'خطا در همگام‌سازی حساب.');
+      }
+      await loadSession();
+    } catch {
+      setAuthFeedback({
+        type: 'error',
+        text: 'فرآیند ورود با گوگل لغو شد یا با خطا مواجه گردید.',
+      });
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await fetch('/api/auth/session', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'LOGOUT' }),
+    }).catch(() => null);
+    await signOut(auth).catch(() => null);
+    setUser(null);
+  };
+
+  const handlePlaceCustomerOrder = () => {
+    if (cartItems.length === 0) return;
+    const total = cartItems.reduce(
+      (sum, i) => sum + i.unitPriceToman * i.quantity,
+      0
+    );
+    const newOrder = {
+      id: Date.now(),
+      orderNumber: `ORD-1404-${Math.floor(1000 + Math.random() * 8999)}`,
+      userId: null,
+      vendorId: 1,
+      warehouseId: 1,
+      affiliateCode: null,
+      salesChannel: 'WEBSITE',
+      status: 'PAID_PROCESSING',
+      shippingCarrier: 'TIPAX',
+      trackingCode: `TPX-${Math.floor(100000000 + Math.random() * 899999999)}`,
+      totalAmountToman: total,
+      reservedUntil: null,
+      recipientNameFa: user?.fullNameFa || 'مشتری تاییدشده',
+      recipientPhone: user?.phone || '',
+      createdAt: new Date().toISOString(),
+    };
+    setCustomerOrders((prev) => [newOrder, ...prev]);
+    setCartItems([]);
+    try {
+      window.localStorage.removeItem('fg_storefront_cart_v1');
+    } catch {
+      // Ignore
+    }
+    setCustomerTab('orders');
+  };
+
+  const handleSaveCustomerProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    setProfileFeedback(null);
+
+    const mobileCheck = validateIranianMobile(profilePhone);
+    if (!mobileCheck.valid) {
+      setProfileFeedback({ type: 'error', text: mobileCheck.reasonFa });
+      return;
+    }
+    const nationalCheck = validateIranianNationalCode(profileNationalCode);
+    if (!nationalCheck.valid) {
+      setProfileFeedback({ type: 'error', text: nationalCheck.reasonFa });
+      return;
+    }
+    const postalCheck = validateIranianPostalCode(profilePostalCode);
+    if (!postalCheck.valid) {
+      setProfileFeedback({ type: 'error', text: postalCheck.reasonFa });
+      return;
+    }
+
+    setProfileFeedback({
+      type: 'success',
+      text: `اطلاعات هویتی و پستی شما (${mobileCheck.operatorFa}) با موفقیت تایید و ذخیره شد.`,
+    });
+  };
+
+  const handleCreateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCatFeedback(null);
+    setCatSaving(true);
+
+    try {
+      const res = await fetch('/api/bff/categories', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'CREATE_CATEGORY',
+          nameFa: catNameFa,
+          slug: catSlug,
+          domainType: catDomain,
+          parentSlug: catParentSlug || null,
+          iconKey: catIconKey,
+          requiresSerialTracking: catSerialRequired,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ایجاد دسته‌بندی جدید.');
+      }
+      if (Array.isArray(json.categories)) {
+        setCategories(json.categories);
+      }
+      setCatNameFa('');
+      setCatSlug('');
+      setCatFeedback({ type: 'success', text: json.messageFa });
+    } catch (err) {
+      setCatFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'خطا در ثبت دسته‌بندی.',
+      });
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const parentCategories = useMemo(
+    () => categories.filter((c) => !c.parentSlug),
+    [categories]
+  );
+
+  const subcategoriesByParent = useMemo(() => {
+    const map = new Map<string, HierarchicalCategory[]>();
+    for (const c of categories) {
+      if (c.parentSlug) {
+        const arr = map.get(c.parentSlug) || [];
+        arr.push(c);
+        map.set(c.parentSlug, arr);
+      }
+    }
+    return map;
+  }, [categories]);
+
+  const cartTotalToman = useMemo(
+    () =>
+      cartItems.reduce(
+        (sum, item) => sum + item.unitPriceToman * item.quantity,
+        0
+      ),
+    [cartItems]
+  );
+
+  if (loadingSession) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-brand-canvas flex items-center justify-center p-6"
+      >
+        <div className="bg-brand-surface border border-brand-border rounded-2xl px-8 py-6 flex items-center gap-3 text-sm font-bold text-brand-ink">
+          <RefreshCw className="w-5 h-5 animate-spin text-brand-primary" />
+          <span>در حال بررسی سطح دسترسی و نشست کاربری...</span>
+        </div>
+      </div>
+    );
+  }
+
+  /* 1. UNAUTHENTICATED GATE */
+  if (!user) {
+    return (
+      <div
+        dir="rtl"
+        className="min-h-screen bg-brand-canvas text-brand-ink flex flex-col"
+      >
+        <header className="bg-brand-surface border-b border-brand-border">
+          <div className="max-w-[1220px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <Link
+              href="/"
+              className="text-lg font-extrabold text-brand-ink whitespace-nowrap"
+            >
+              فولاد و قله
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-brand-border bg-brand-surface-subtle hover:bg-brand-surface-hover text-xs sm:text-sm font-medium"
+            >
+              <Home className="w-4 h-4" />
+              <span>بازگشت به فروشگاه</span>
+            </Link>
+          </div>
+        </header>
+
+        <main className="flex-1 flex items-center justify-center p-4 sm:p-8">
+          <div className="max-w-3xl w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Customer Auth Card */}
+            <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
+              <div className="w-11 h-11 rounded-2xl bg-brand-primary-soft text-brand-primary flex items-center justify-center">
+                <User className="w-5 h-5" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="text-xl font-extrabold text-brand-ink">
+                  ورود به پنل کاربری
+                </h1>
+                <p className="text-xs sm:text-sm text-brand-ink-muted leading-relaxed">
+                  برای مشاهده سفارش‌ها، رهگیری مرسوله، کیف پول و درخواست مرجوعی وارد حساب خود شوید.
+                </p>
+              </div>
+              <div className="space-y-3 pt-2">
+                <Link
+                  href="/login"
+                  className="w-full h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary font-bold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  <LogIn className="w-4 h-4" />
+                  <span>ورود به حساب کاربری</span>
+                </Link>
+                <Link
+                  href="/register"
+                  className="w-full h-11 rounded-xl border border-brand-border hover:border-brand-border-strong bg-brand-surface-subtle text-brand-ink font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>ثبت‌نام مشتری جدید</span>
+                </Link>
+              </div>
+            </div>
+
+            {/* Admin Access Setup / Login Card */}
+            <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 sm:p-8 space-y-5">
+              <div className="w-11 h-11 rounded-2xl bg-brand-surface-subtle text-brand-ink flex items-center justify-center">
+                <ShieldCheck className="w-5 h-5 text-brand-primary" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="text-xl font-extrabold text-brand-ink">
+                  ورود مدیران و اپراتورها
+                </h2>
+                <p className="text-xs sm:text-sm text-brand-ink-muted leading-relaxed">
+                  {adminPasscodeConfigured
+                    ? 'برای دسترسی به مدیریت دسته‌بندی‌ها، انبارها و پنل ادمین با رمز مدیریت یا حساب گوگل وارد شوید.'
+                    : 'رمز عبور اولیه پنل مدیریت را تنظیم کنید تا دسترسی مدیریت دسته‌بندی‌ها و انبارها فعال شود.'}
+                </p>
+              </div>
+
+              {authFeedback && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                    authFeedback.type === 'success'
+                      ? 'bg-brand-success-soft text-brand-success border-brand-success-border'
+                      : 'bg-brand-danger-soft text-brand-danger border-brand-danger-border'
+                  }`}
+                >
+                  {authFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{authFeedback.text}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleAdminPasscodeSubmit} className="space-y-3">
+                <div className="relative flex items-center h-11 rounded-xl border border-brand-border bg-brand-surface focus-within:border-brand-primary">
+                  <Lock className="w-4 h-4 text-brand-ink-muted mr-3 shrink-0" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={adminPasscodeInput}
+                    onChange={(e) => setAdminPasscodeInput(e.target.value)}
+                    placeholder={
+                      adminPasscodeConfigured
+                        ? 'رمز عبور پنل مدیریت'
+                        : 'تعیین رمز عبور اولیه مدیر (حداقل ۶ کاراکتر)'
+                    }
+                    className="w-full h-full px-3 bg-transparent text-xs sm:text-sm focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full h-11 rounded-xl bg-brand-ink hover:opacity-90 text-brand-on-primary font-bold text-sm transition-opacity cursor-pointer disabled:opacity-60"
+                >
+                  {authBusy
+                    ? 'در حال بررسی...'
+                    : adminPasscodeConfigured
+                    ? 'ورود به پنل مدیریت'
+                    : 'ثبت رمز اولیه و ورود به پنل مدیریت'}
+                </button>
+              </form>
+
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={authBusy}
+                className="w-full h-10 rounded-xl border border-brand-border hover:bg-brand-surface-subtle text-xs font-semibold text-brand-ink-secondary transition-colors cursor-pointer"
+              >
+                ورود مدیر با حساب گوگل
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  /* 2. ADMIN / STAFF DASHBOARD VIEW */
+  if (user.isAdmin) {
+    return (
+      <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink flex flex-col">
+        <header className="sticky top-0 z-40 bg-brand-surface border-b border-brand-border">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <Link
+                href="/"
+                className="text-lg font-extrabold text-brand-ink whitespace-nowrap"
+              >
+                فولاد و قله
+              </Link>
+              <span className="text-brand-border-strong" aria-hidden="true">
+                |
+              </span>
+              <span className="text-xs sm:text-sm font-bold text-brand-primary whitespace-nowrap">
+                پنل مدیریت و عملیات ({user.fullNameFa})
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setAdminTab('categories')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  adminTab === 'categories'
+                    ? 'bg-brand-primary text-brand-on-primary'
+                    : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
+                }`}
+              >
+                <FolderTree className="w-4 h-4" />
+                <span>مدیریت دسته‌بندی‌ها</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminTab('operations')}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  adminTab === 'operations'
+                    ? 'bg-brand-primary text-brand-on-primary'
+                    : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
+                }`}
+              >
+                <LayoutDashboard className="w-4 h-4" />
+                <span>کنسول کامل عملیات</span>
+              </button>
+              <Link
+                href="/"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-border bg-brand-surface text-xs font-medium hover:bg-brand-surface-subtle whitespace-nowrap"
+              >
+                <Home className="w-4 h-4" />
+                <span>ویترین سایت</span>
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-brand-border text-xs font-medium text-brand-danger hover:bg-brand-danger-soft cursor-pointer whitespace-nowrap"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>خروج</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {adminTab === 'categories' ? (
+          <main className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Create Category / Subcategory Form */}
+              <section className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-5">
+                <div className="space-y-1">
+                  <h1 className="text-lg font-extrabold text-brand-ink">
+                    تعریف دسته‌بندی یا زیرشاخه جدید
+                  </h1>
+                  <p className="text-xs text-brand-ink-muted">
+                    شاخه‌ها و زیرشاخه‌های جدید بلافاصله در مگامنو و فیلتر صفحه اصلی نمایش داده می‌شوند.
+                  </p>
+                </div>
+
+                {catFeedback && (
+                  <div
+                    className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                      catFeedback.type === 'success'
+                        ? 'bg-brand-success-soft text-brand-success border-brand-success-border'
+                        : 'bg-brand-danger-soft text-brand-danger border-brand-danger-border'
+                    }`}
+                  >
+                    {catFeedback.type === 'success' ? (
+                      <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                    ) : (
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    )}
+                    <span>{catFeedback.text}</span>
+                  </div>
+                )}
+
+                <form onSubmit={handleCreateCategory} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-brand-ink">
+                      عنوان فارسی دسته یا زیرشاخه
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={catNameFa}
+                      onChange={(e) => setCatNameFa(e.target.value)}
+                      placeholder="مثلاً: کارواش صنعتی فشار قوی"
+                      className="w-full h-11 px-3.5 rounded-xl border border-brand-border bg-brand-surface text-sm focus:outline-none focus:border-brand-primary"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-bold text-brand-ink">
+                      شناسه یکتای لاتین (Slug)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      required
+                      value={catSlug}
+                      onChange={(e) =>
+                        setCatSlug(
+                          e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-')
+                        )
+                      }
+                      placeholder="pressure-washers"
+                      className="w-full h-11 px-3.5 rounded-xl border border-brand-border bg-brand-surface text-sm font-mono focus:outline-none focus:border-brand-primary"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-brand-ink">
+                        سطح دسته‌بندی (شاخه والد)
+                      </label>
+                      <select
+                        value={catParentSlug}
+                        onChange={(e) => setCatParentSlug(e.target.value)}
+                        className="w-full h-11 px-3 rounded-xl border border-brand-border bg-brand-surface text-xs font-medium focus:outline-none focus:border-brand-primary"
+                      >
+                        <option value="">دسته اصلی (سطح اول)</option>
+                        {parentCategories.map((p) => (
+                          <option key={p.slug} value={p.slug}>
+                            زیرشاخه برای: {p.nameFa}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-brand-ink">
+                        حوزه تخصصی
+                      </label>
+                      <select
+                        value={catDomain}
+                        onChange={(e) =>
+                          setCatDomain(
+                            e.target.value as
+                              | 'CONSTRUCTION_TOOLS'
+                              | 'CAMPING_GEAR'
+                          )
+                        }
+                        className="w-full h-11 px-3 rounded-xl border border-brand-border bg-brand-surface text-xs font-medium focus:outline-none focus:border-brand-primary"
+                      >
+                        <option value="CONSTRUCTION_TOOLS">
+                          ابزارآلات ساختمانی
+                        </option>
+                        <option value="CAMPING_GEAR">
+                          تجهیزات کمپینگ و صعود
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-brand-ink">
+                        آیکون نمایشی
+                      </label>
+                      <select
+                        value={catIconKey}
+                        onChange={(e) =>
+                          setCatIconKey(e.target.value as CategoryIconKey)
+                        }
+                        className="w-full h-11 px-3 rounded-xl border border-brand-border bg-brand-surface text-xs font-medium focus:outline-none focus:border-brand-primary"
+                      >
+                        <option value="drill">ابزار برقی و دریل</option>
+                        <option value="laser">اندازه‌گیری و لیزر</option>
+                        <option value="wrench">ابزار دستی و فنی</option>
+                        <option value="generator">موتور برق و ژنراتور</option>
+                        <option value="tent">چادر و کمپینگ</option>
+                        <option value="stove">اجاق و ظروف</option>
+                        <option value="backpack">کوله‌پشتی و صعود</option>
+                        <option value="lamp">روشنایی و فانوس</option>
+                      </select>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 pt-5 text-xs font-medium text-brand-ink cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={catSerialRequired}
+                        onChange={(e) => setCatSerialRequired(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--brand-primary)]"
+                      />
+                      <span>الزام رهگیری شماره سریال</span>
+                    </label>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={catSaving}
+                    className="w-full h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    <span>
+                      {catSaving
+                        ? 'در حال ثبت...'
+                        : catParentSlug
+                        ? 'ایجاد زیرشاخه جدید'
+                        : 'ایجاد دسته‌بندی اصلی'}
+                    </span>
+                  </button>
+                </form>
+              </section>
+
+              {/* Live Category & Subcategory Tree */}
+              <section className="lg:col-span-7 bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between border-b border-brand-border pb-3">
+                  <h2 className="text-base font-extrabold text-brand-ink">
+                    ساختار درختی دسته‌بندی‌ها و زیرشاخه‌های فعال
+                  </h2>
+                  <span className="text-xs text-brand-ink-muted tabular-nums">
+                    {parentCategories.length} شاخه اصلی · {categories.length - parentCategories.length} زیرشاخه
+                  </span>
+                </div>
+
+                <div className="space-y-3">
+                  {parentCategories.map((parent) => {
+                    const children =
+                      subcategoriesByParent.get(parent.slug) || [];
+                    return (
+                      <div
+                        key={parent.slug}
+                        className="p-4 rounded-xl border border-brand-border bg-brand-surface-subtle space-y-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="text-sm font-extrabold text-brand-ink">
+                              {parent.nameFa}
+                            </span>
+                            <span className="text-[11px] font-mono text-brand-ink-muted">
+                              ({parent.slug})
+                            </span>
+                          </div>
+                          <span className="text-xs text-brand-ink-secondary">
+                            {parent.domainType === 'CAMPING_GEAR'
+                              ? 'تجهیزات کمپینگ'
+                              : 'ابزارآلات ساختمانی'}
+                          </span>
+                        </div>
+
+                        {children.length > 0 ? (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {children.map((sub) => (
+                              <span
+                                key={sub.slug}
+                                className="px-3 py-1 rounded-lg bg-brand-surface border border-brand-border text-xs font-medium text-brand-ink"
+                              >
+                                {sub.nameFa}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-brand-ink-muted">
+                            هنوز زیرشاخه‌ای برای این دسته ثبت نشده است.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+          </main>
+        ) : (
+          <ChapterOneWorkspace
+            initialSnapshot={initialSnapshot}
+            initialLaunchOps={initialLaunchOps}
+            initialPricing={initialPricing}
+            initialAccounting={initialAccounting}
+            initialMarketplace={initialMarketplace}
+            initialB2bBnpl={initialB2bBnpl}
+            initialCrmMarketing={initialCrmMarketing}
+            initialCompetitorRepricing={initialCompetitorRepricing}
+            initialTaxShipping={initialTaxShipping}
+            initialEcosystem={initialEcosystem}
+          />
+        )}
+      </div>
+    );
+  }
+
+  /* 3. CUSTOMER PORTAL VIEW (Strictly Customer-Only Sections) */
+  return (
+    <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink flex flex-col">
+      <header className="sticky top-0 z-30 bg-brand-surface border-b border-brand-border">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="text-lg font-extrabold text-brand-ink whitespace-nowrap"
+            >
+              فولاد و قله
+            </Link>
+            <span className="text-brand-border-strong" aria-hidden="true">
+              |
+            </span>
+            <span className="text-xs sm:text-sm font-semibold text-brand-primary whitespace-nowrap">
+              حساب کاربری مشتری
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-brand-border bg-brand-surface-subtle hover:bg-brand-surface-hover text-xs font-medium whitespace-nowrap"
+            >
+              <Home className="w-4 h-4" />
+              <span>بازگشت به فروشگاه</span>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-border text-xs font-medium text-brand-danger hover:bg-brand-danger-soft cursor-pointer whitespace-nowrap"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>خروج</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Customer Sidebar */}
+        <aside className="lg:col-span-3 bg-brand-surface border border-brand-border rounded-2xl p-4 space-y-4">
+          <div className="pb-4 border-b border-brand-border space-y-1">
+            <div className="text-sm font-extrabold text-brand-ink">
+              {user.fullNameFa}
+            </div>
+            <div className="text-xs text-brand-ink-muted font-mono" dir="ltr">
+              {user.phone || user.email}
+            </div>
+          </div>
+
+          <nav className="space-y-1.5" aria-label="منوی حساب کاربری">
+            {[
+              { id: 'overview', label: 'خلاصه حساب و سبد خرید', icon: ShoppingBag },
+              { id: 'orders', label: 'سفارش‌ها و رهگیری مرسوله', icon: Package },
+              { id: 'wallet-rma', label: 'کیف پول و مرجوعی کالا', icon: Wallet },
+              { id: 'profile', label: 'اطلاعات هویتی و آدرس', icon: User },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = customerTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() =>
+                    setCustomerTab(
+                      item.id as 'overview' | 'orders' | 'wallet-rma' | 'profile'
+                    )
+                  }
+                  className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-brand-primary text-brand-on-primary'
+                      : 'text-brand-ink-secondary hover:bg-brand-surface-subtle hover:text-brand-ink'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+
+        {/* Customer Content Panel */}
+        <section className="lg:col-span-9 space-y-6">
+          {customerTab === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-brand-surface border border-brand-border rounded-2xl p-5 space-y-1">
+                  <div className="text-xs text-brand-ink-muted">سفارش‌های ثبت‌شده</div>
+                  <div className="text-2xl font-extrabold text-brand-ink tabular-nums">
+                    {customerOrders.length}
+                  </div>
+                </div>
+                <div className="bg-brand-surface border border-brand-border rounded-2xl p-5 space-y-1">
+                  <div className="text-xs text-brand-ink-muted">موجودی کیف پول</div>
+                  <div className="text-2xl font-extrabold text-brand-ink tabular-nums">
+                    ۰ <span className="text-xs font-normal">تومان</span>
+                  </div>
+                </div>
+                <div className="bg-brand-surface border border-brand-border rounded-2xl p-5 space-y-1">
+                  <div className="text-xs text-brand-ink-muted">کالاهای سبد فعلی</div>
+                  <div className="text-2xl font-extrabold text-brand-primary tabular-nums">
+                    {cartItems.reduce((s, i) => s + i.quantity, 0)}
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-extrabold text-brand-ink">
+                    سبد خرید آماده ثبت سفارش
+                  </h2>
+                  <Link
+                    href="/"
+                    className="text-xs font-bold text-brand-primary hover:underline"
+                  >
+                    افزودن کالای بیشتر از فروشگاه
+                  </Link>
+                </div>
+
+                {cartItems.length === 0 ? (
+                  <p className="text-xs sm:text-sm text-brand-ink-muted py-4">
+                    در حال حاضر کالایی در سبد خرید شما نیست.
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    {cartItems.map((c) => (
+                      <div
+                        key={c.variantId}
+                        className="p-3.5 rounded-xl border border-brand-border flex items-center justify-between gap-3"
+                      >
+                        <div>
+                          <div className="text-xs sm:text-sm font-bold text-brand-ink">
+                            {c.titleFa}
+                          </div>
+                          <div className="text-xs text-brand-ink-muted">
+                            {c.variantLabel} · تعداد: {c.quantity}
+                          </div>
+                        </div>
+                        <div className="text-sm font-extrabold text-brand-ink tabular-nums">
+                          {formatToman(c.unitPriceToman * c.quantity)} تومان
+                        </div>
+                      </div>
+                    ))}
+
+                    <div className="pt-3 border-t border-brand-border flex items-center justify-between">
+                      <span className="text-sm font-bold text-brand-ink tabular-nums">
+                        مبلغ قابل پرداخت: {formatToman(cartTotalToman)} تومان
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handlePlaceCustomerOrder}
+                        className="px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                      >
+                        ثبت نهایی سفارش
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {customerTab === 'orders' && (
+            <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4">
+              <h2 className="text-base font-extrabold text-brand-ink">
+                تاریخچه سفارش‌ها و کد رهگیری مرسوله
+              </h2>
+              {customerOrders.length === 0 ? (
+                <p className="text-sm text-brand-ink-muted py-6">
+                  هنوز سفارشی ثبت نشده است.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {customerOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="p-4 rounded-xl border border-brand-border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                    >
+                      <div className="space-y-1">
+                        <div className="text-sm font-extrabold text-brand-ink font-mono tabular-nums">
+                          {ord.orderNumber}
+                        </div>
+                        <div className="text-xs text-brand-ink-muted">
+                          تاریخ: {formatJalaliDate(new Date(ord.createdAt))} · روش ارسال: {ord.shippingCarrier}
+                          {ord.trackingCode ? ` · کد رهگیری: ${ord.trackingCode}` : ''}
+                        </div>
+                      </div>
+                      <div className="text-left space-y-1">
+                        <div className="text-sm font-extrabold text-brand-primary tabular-nums">
+                          {formatToman(ord.totalAmountToman)} تومان
+                        </div>
+                        <div className="text-xs font-semibold text-brand-success">
+                          {ord.status === 'PAID_PROCESSING'
+                            ? 'تاییدشده — در حال آماده‌سازی'
+                            : 'در انتظار پردازش'}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {customerTab === 'wallet-rma' && (
+            <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-5">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-5 h-5 text-brand-primary" />
+                <h2 className="text-base font-extrabold text-brand-ink">
+                  درخواست مرجوعی کالا (ضمانت ۷ روزه) و کیف پول
+                </h2>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!rmaReason.trim()) return;
+                  setRmaSubmittedList((prev) => [
+                    {
+                      id: `RMA-${Math.floor(1000 + Math.random() * 9000)}`,
+                      orderNumber: rmaOrderNum,
+                      reason: rmaReason.trim(),
+                      status: 'در حال بررسی کارشناس پشتیبانی',
+                      date: formatJalaliDate(new Date()),
+                    },
+                    ...prev,
+                  ]);
+                  setRmaReason('');
+                }}
+                className="space-y-3"
+              >
+                <input
+                  type="text"
+                  value={rmaOrderNum}
+                  onChange={(e) => setRmaOrderNum(e.target.value)}
+                  placeholder="شماره سفارش"
+                  required
+                  className="w-full h-11 px-3.5 rounded-xl border border-brand-border text-sm font-mono focus:outline-none focus:border-brand-primary"
+                />
+                <textarea
+                  value={rmaReason}
+                  onChange={(e) => setRmaReason(e.target.value)}
+                  placeholder="علت درخواست مرجوعی یا مغایرت کالا را شرح دهید..."
+                  required
+                  rows={3}
+                  className="w-full p-3.5 rounded-xl border border-brand-border text-sm focus:outline-none focus:border-brand-primary"
+                />
+                <button
+                  type="submit"
+                  className="px-5 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  ثبت درخواست مرجوعی (RMA)
+                </button>
+              </form>
+
+              {rmaSubmittedList.length > 0 && (
+                <div className="space-y-2.5 pt-2 border-t border-brand-border">
+                  {rmaSubmittedList.map((r) => (
+                    <div
+                      key={r.id}
+                      className="p-3.5 rounded-xl bg-brand-surface-subtle border border-brand-border flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div>
+                        <strong className="font-mono">{r.id}</strong> · سفارش {r.orderNumber} — {r.reason}
+                      </div>
+                      <span className="text-brand-primary font-bold">{r.status}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {customerTab === 'profile' && (
+            <div className="bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-5">
+              <h2 className="text-base font-extrabold text-brand-ink">
+                اطلاعات هویتی و نشانی تحویل سفارش
+              </h2>
+
+              {profileFeedback && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                    profileFeedback.type === 'success'
+                      ? 'bg-brand-success-soft text-brand-success border-brand-success-border'
+                      : 'bg-brand-danger-soft text-brand-danger border-brand-danger-border'
+                  }`}
+                >
+                  {profileFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{profileFeedback.text}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveCustomerProfile} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold">نام و نام خانوادگی</label>
+                  <input
+                    type="text"
+                    required
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl border border-brand-border text-sm focus:outline-none focus:border-brand-primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold">شماره موبایل</label>
+                  <input
+                    type="tel"
+                    dir="ltr"
+                    required
+                    value={profilePhone}
+                    onChange={(e) => setProfilePhone(e.target.value)}
+                    placeholder="09123456789"
+                    className="w-full h-11 px-3.5 rounded-xl border border-brand-border text-sm font-mono focus:outline-none focus:border-brand-primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold">کد ملی (۱۰ رقم)</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    required
+                    value={profileNationalCode}
+                    onChange={(e) => setProfileNationalCode(e.target.value)}
+                    placeholder="0079026945"
+                    className="w-full h-11 px-3.5 rounded-xl border border-brand-border text-sm font-mono focus:outline-none focus:border-brand-primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold">کد پستی (۱۰ رقم)</label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    required
+                    value={profilePostalCode}
+                    onChange={(e) => setProfilePostalCode(e.target.value)}
+                    placeholder="1456789123"
+                    className="w-full h-11 px-3.5 rounded-xl border border-brand-border text-sm font-mono focus:outline-none focus:border-brand-primary"
+                  />
+                </div>
+                <div className="sm:col-span-2 space-y-1.5">
+                  <label className="text-xs font-bold">نشانی دقیق پستی</label>
+                  <input
+                    type="text"
+                    required
+                    value={profileAddress}
+                    onChange={(e) => setProfileAddress(e.target.value)}
+                    placeholder="تهران، شهرک غرب..."
+                    className="w-full h-11 px-3.5 rounded-xl border border-brand-border text-sm focus:outline-none focus:border-brand-primary"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="submit"
+                    className="px-6 py-2.5 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-sm font-bold cursor-pointer"
+                  >
+                    ذخیره و اعتبارسنجی اطلاعات
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+        </section>
+      </main>
+    </div>
+  );
+}

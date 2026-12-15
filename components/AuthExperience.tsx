@@ -90,10 +90,10 @@ const SHOWCASE_SLIDES = [
 ];
 
 const HEADER_NAV_LINKS = [
-  { href: '/#storefront', label: 'دسته‌بندی محصولات', icon: LayoutGrid },
-  { href: '/#storefront', label: 'تخفیف‌ها', icon: Tag },
-  { href: '/#storefront', label: 'پرفروش‌ترین‌ها', icon: Flame },
-  { href: '/#storefront', label: 'جدیدترین‌ها', icon: Star },
+  { href: '/#catalog-grid', label: 'دسته‌بندی محصولات', icon: LayoutGrid },
+  { href: '/#special-offers', label: 'تخفیف‌ها', icon: Tag },
+  { href: '/#catalog-grid', label: 'پرفروش‌ترین‌ها', icon: Flame },
+  { href: '/#catalog-grid', label: 'جدیدترین‌ها', icon: Star },
 ];
 
 export default function AuthExperience({
@@ -521,11 +521,17 @@ export default function AuthExperience({
 
                   <div className="space-y-3 pt-1">
                     <Link
-                      href="/"
+                      href="/dashboard"
                       className="w-full h-12 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary font-bold text-sm flex items-center justify-center gap-2 transition-colors duration-150 whitespace-nowrap"
                     >
-                      <span>ورود به ویترین محصولات</span>
+                      <span>ورود به داشبورد کاربری</span>
                       <ArrowLeft className="w-4 h-4" />
+                    </Link>
+                    <Link
+                      href="/"
+                      className="w-full h-11 rounded-xl border border-brand-border hover:border-brand-border-strong bg-brand-surface hover:bg-brand-surface-subtle text-brand-ink font-semibold text-xs sm:text-sm flex items-center justify-center transition-colors duration-150"
+                    >
+                      بازگشت به ویترین فروشگاه
                     </Link>
                     <button
                       type="button"
@@ -533,7 +539,7 @@ export default function AuthExperience({
                         setAuthenticatedUser(null);
                         setFeedback(null);
                       }}
-                      className="w-full h-11 rounded-xl border border-brand-border hover:border-brand-border-strong bg-brand-surface hover:bg-brand-surface-subtle text-brand-ink-secondary font-medium text-xs sm:text-sm transition-colors duration-150 cursor-pointer"
+                      className="w-full h-10 rounded-xl text-brand-ink-muted hover:text-brand-ink font-medium text-xs transition-colors duration-150 cursor-pointer"
                     >
                       ورود یا ثبت‌نام با حساب دیگر
                     </button>
