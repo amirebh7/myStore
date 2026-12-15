@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Image, { StaticImageData } from 'next/image';
-import { signInWithPopup, signOut, onAuthStateChanged, User } from 'firebase/auth';
+import Link from 'next/link';
+import { signOut, onAuthStateChanged, User } from 'firebase/auth';
 import {
   CheckCircle2,
   AlertCircle,
@@ -37,7 +38,7 @@ import {
   AlertTriangle,
   Award,
 } from 'lucide-react';
-import { auth, googleAuthProvider } from '../src/lib/firebase.ts';
+import { auth } from '../src/lib/firebase.ts';
 import {
   validateIranianBankCard,
   validateIranianMobile,
@@ -823,7 +824,6 @@ export default function ChapterOneWorkspace({
   // Firebase Auth User & In-Memory Token
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [idTokenInMemory, setIdTokenInMemory] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
 
   // Storefront & Chapter 3 Smart Search / Matrix Controls
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -1041,28 +1041,6 @@ export default function ChapterOneWorkspace({
     });
     return () => unsubscribe();
   }, []);
-
-  const handleGoogleLogin = async () => {
-    setAuthLoading(true);
-    setActionMessage(null);
-    try {
-      const cred = await signInWithPopup(auth, googleAuthProvider);
-      const token = await cred.user.getIdToken();
-      setIdTokenInMemory(token);
-      setActionMessage({
-        type: 'success',
-        text: `ورود موفق: حساب ${cred.user.email} با جدول users در PostgreSQL همگام‌سازی شد.`,
-      });
-    } catch (err) {
-      console.error('Google Sign-In error:', err);
-      setActionMessage({
-        type: 'error',
-        text: 'فرآیند ورود با حساب گوگل لغو شد یا با خطا مواجه گردید.',
-      });
-    } finally {
-      setAuthLoading(false);
-    }
-  };
 
   const handleLogout = async () => {
     await signOut(auth);
@@ -2386,14 +2364,13 @@ export default function ChapterOneWorkspace({
               <span>خروج ({currentUser.email?.split('@')[0]})</span>
             </button>
           ) : (
-            <button
-              onClick={handleGoogleLogin}
-              disabled={authLoading}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-blue-600 transition-colors whitespace-nowrap shrink-0"
+            <Link
+              href="/register"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-on-primary bg-brand-primary rounded-lg hover:bg-brand-primary-hover transition-colors whitespace-nowrap shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>{authLoading ? 'در حال اتصال...' : 'ورود و همگام‌سازی حساب'}</span>
-            </button>
+              <span>ورود / ثبت‌نام</span>
+            </Link>
           )}
         </div>
       </header>

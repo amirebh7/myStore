@@ -1,0 +1,49 @@
+/*
+ * ============================================================================
+ * فایل یونیک و مرکزی کدهای رنگی برند (Single Source of Truth Color Tokens)
+ * ============================================================================
+ * تمام صفحات و کامپوننت‌های رابط کاربری فروشگاه «فولاد و قله» از این فایل
+ * ارث‌بری می‌کنند. برای تغییر هویت بصری متناسب با برند و محصولات، کافی است
+ * مقادیر هگز (HEX) زیر را ویرایش کنید تا کل سایت به‌صورت خودکار به‌روز شود.
+ */
+
+:root {
+  /* ۱. رنگ اصلی و تاکید برند (دکمه‌های اصلی، تب فعال، آیکون لوگو و لینک‌های کلیدی) */
+  --brand-primary: #DF1F3B;
+  --brand-primary-hover: #C21831;
+  --brand-primary-soft: #FDE8EB;
+  --brand-on-primary: #FFFFFF;
+  --brand-focus-ring: rgba(223, 31, 59, 0.18);
+
+  /* ۲. بوم پس‌زمینه و سطوح ساختاری (۶۰٪ بوم خنثی + ۳۰٪ کارت‌های روشن) */
+  --brand-canvas: #F5F6F8;
+  --brand-surface: #FFFFFF;
+  --brand-surface-subtle: #F8FAFC;
+  --brand-surface-hover: #F1F5F9;
+
+  /* ۳. پس‌زمینه و پوشش خوانایی کارت معرفی محصولات (Showcase) */
+  --brand-showcase-surface: #F7F2F2;
+  --brand-showcase-scrim: rgba(255, 255, 255, 0.88);
+  --brand-showcase-scrim-mid: rgba(255, 255, 255, 0.62);
+
+  /* ۴. رنگ متن و تایپوگرافی */
+  --brand-ink: #18181B;
+  --brand-ink-secondary: #3F3F46;
+  --brand-ink-muted: #6B7280;
+
+  /* ۵. خطوط مرزی و جداکننده‌ها */
+  --brand-border: #E5E7EB;
+  --brand-border-strong: #D1D5DB;
+
+  /* ۶. نشانگرهای اسلایدر (Dots) */
+  --brand-dot-active: #DF1F3B;
+  --brand-dot-inactive: #FFFFFF;
+
+  /* ۷. رنگ‌های وضعیت معنایی (پیام موفقیت، خطا و هشدار) */
+  --brand-success: #047857;
+  --brand-success-soft: #ECFDF5;
+  --brand-success-border: #A7F3D0;
+  --brand-danger: #B91C1C;
+  --brand-danger-soft: #FEF2F2;
+  --brand-danger-border: #FECACA;
+}

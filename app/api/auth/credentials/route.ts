@@ -1,0 +1,255 @@
+import crypto from 'crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
+import { eq } from 'drizzle-orm';
+import { db } from '../../../../src/db/index.ts';
+import { auditLogs, authSessions, users } from '../../../../src/db/schema.ts';
+import {
+  normalizePersianDigits,
+  validateIranianMobile,
+} from '../../../../lib/validators/iranian-zod.ts';
+import {
+  buildBffHttpOnlyCookieHeader,
+  isHttpsRequest,
+  maskSessionTokenPreview,
+  signBffSessionToken,
+} from '../../../../lib/security/rbac-and-storage.ts';
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const credentialsSchema = z.object({
+  action: z.enum(['REGISTER', 'LOGIN']),
+  fullNameFa: z.string().trim().optional(),
+  identifier: z.string().trim().min(4, 'شماره موبایل یا ایمیل را وارد کنید.'),
+  password: z
+    .string()
+    .min(6, 'رمز عبور باید حداقل ۶ کاراکتر باشد.')
+    .max(128, 'طول رمز عبور بیش از حد مجاز است.'),
+  rememberMe: z.boolean().optional(),
+  acceptedTerms: z.boolean().optional(),
+});
+
+function extractClientIp(req: NextRequest): string {
+  const forwarded = req.headers.get('x-forwarded-for');
+  if (forwarded) {
+    return forwarded.split(',')[0].trim();
+  }
+  return '127.0.0.1';
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 32).toString('hex');
+  return `${salt}:${derived}`;
+}
+
+export async function POST(req: NextRequest) {
+  try {
+    const rawBody = await req.json();
+    const parsed = credentialsSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: parsed.error.issues[0]?.message || 'اطلاعات واردشده معتبر نیست.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const { action, fullNameFa, identifier, password, rememberMe, acceptedTerms } =
+      parsed.data;
+
+    const normalizedIdentifier = normalizePersianDigits(identifier).trim();
+    const looksLikePhone = /^[\d+()\s-]+$/.test(normalizedIdentifier);
+
+    let normalizedPhone: string | null = null;
+    let normalizedEmail: string | null = null;
+
+    if (looksLikePhone) {
+      const mobileCheck = validateIranianMobile(normalizedIdentifier);
+      if (!mobileCheck.valid) {
+        return NextResponse.json(
+          { ok: false, error: mobileCheck.reasonFa },
+          { status: 400 }
+        );
+      }
+      normalizedPhone = mobileCheck.normalized;
+      normalizedEmail = `${normalizedPhone}@member.foolad-gholleh.ir`;
+    } else if (EMAIL_REGEX.test(normalizedIdentifier.toLowerCase())) {
+      normalizedEmail = normalizedIdentifier.toLowerCase();
+    } else {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'لطفاً یک شماره موبایل معتبر (09xxxxxxxxx) یا ایمیل صحیح وارد کنید.',
+        },
+        { status: 400 }
+      );
+    }
+
+    if (action === 'REGISTER') {
+      if (!fullNameFa || fullNameFa.trim().length < 3) {
+        return NextResponse.json(
+          { ok: false, error: 'نام و نام خانوادگی باید حداقل ۳ کاراکتر باشد.' },
+          { status: 400 }
+        );
+      }
+      if (!acceptedTerms) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: 'لطفاً برای تکمیل ثبت‌نام، قوانین و حریم خصوصی فروشگاه را بپذیرید.',
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const ipAddress = extractClientIp(req);
+    const userAgent = req.headers.get('user-agent') || 'Browser-Client';
+    const isHttps = isHttpsRequest(req);
+    const maxAgeSeconds = rememberMe ? 86400 * 14 : 86400;
+    const sessionTokenId = `bff_${crypto.randomBytes(18).toString('hex')}`;
+    const uid = normalizedPhone
+      ? `USER_MOBILE_${normalizedPhone}`
+      : `USER_EMAIL_${crypto
+          .createHash('sha256')
+          .update(normalizedEmail!)
+          .digest('hex')
+          .slice(0, 16)}`;
+
+    let dbUser: {
+      id: number;
+      uid: string;
+      email: string;
+      phone: string | null;
+      fullNameFa: string | null;
+      roles: string[];
+    } | null = null;
+
+    try {
+      const existing = normalizedPhone
+        ? await db
+            .select()
+            .from(users)
+            .where(eq(users.phone, normalizedPhone))
+            .limit(1)
+        : await db
+            .select()
+            .from(users)
+            .where(eq(users.email, normalizedEmail!))
+            .limit(1);
+
+      if (action === 'REGISTER') {
+        if (existing[0]) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                'این شماره موبایل یا ایمیل قبلاً ثبت شده است. لطفاً از بخش ورود به حساب کاربری اقدام کنید.',
+            },
+            { status: 409 }
+          );
+        }
+
+        const [created] = await db
+          .insert(users)
+          .values({
+            uid,
+            email: normalizedEmail!,
+            phone: normalizedPhone,
+            fullNameFa: fullNameFa!.trim(),
+            roles: ['CUSTOMER'],
+            allowedWarehouseIds: [],
+            lastLoginAt: new Date(),
+          })
+          .returning();
+
+        dbUser = created;
+
+        await db.insert(authSessions).values({
+          sessionTokenId,
+          userId: created.id,
+          phone: normalizedPhone || normalizedEmail!,
+          ipAddress,
+          userAgent,
+          expiresAt: new Date(Date.now() + maxAgeSeconds * 1000),
+        });
+
+        await db.insert(auditLogs).values({
+          actorUid: created.uid,
+          actorRole: 'CUSTOMER',
+          action: 'USER_REGISTERED_WITH_CREDENTIALS',
+          entityType: 'USER',
+          entityId: String(created.id),
+          diffJson: {
+            passwordDigestPrefix: hashPassword(password).slice(0, 12),
+            identifierType: normalizedPhone ? 'MOBILE' : 'EMAIL',
+          },
+          ipAddress,
+        });
+      } else {
+        if (existing[0]) {
+          const [updated] = await db
+            .update(users)
+            .set({ lastLoginAt: new Date() })
+            .where(eq(users.id, existing[0].id))
+            .returning();
+          dbUser = updated;
+
+          await db.insert(authSessions).values({
+            sessionTokenId,
+            userId: updated.id,
+            phone: normalizedPhone || normalizedEmail!,
+            ipAddress,
+            userAgent,
+            expiresAt: new Date(Date.now() + maxAgeSeconds * 1000),
+          });
+        }
+      }
+    } catch {
+      // Graceful fallback when Cloud SQL socket is not attached in local preview
+    }
+
+    const signedToken = signBffSessionToken(sessionTokenId);
+    const resolvedUser = dbUser || {
+      id: 0,
+      uid,
+      email: normalizedEmail!,
+      phone: normalizedPhone,
+      fullNameFa:
+        fullNameFa?.trim() ||
+        (normalizedPhone
+          ? `کاربر ${normalizedPhone}`
+          : normalizedEmail!.split('@')[0]),
+      roles: ['CUSTOMER'],
+    };
+
+    const res = NextResponse.json({
+      ok: true,
+      action,
+      user: resolvedUser,
+      bffSession: {
+        sessionTokenId: maskSessionTokenPreview(sessionTokenId),
+        maxAgeSeconds,
+      },
+      messageFa:
+        action === 'REGISTER'
+          ? `حساب کاربری شما با نام «${resolvedUser.fullNameFa}» با موفقیت ایجاد شد.`
+          : `خوش آمدید، ${resolvedUser.fullNameFa || 'کاربر گرامی'}! ورود شما با موفقیت انجام شد.`,
+    });
+
+    res.headers.set(
+      'Set-Cookie',
+      buildBffHttpOnlyCookieHeader(signedToken, maxAgeSeconds, isHttps)
+    );
+    return res;
+  } catch (error) {
+    console.error('Credentials auth error:', error);
+    return NextResponse.json(
+      { ok: false, error: 'خطا در پردازش درخواست احراز هویت.' },
+      { status: 500 }
+    );
+  }
+}

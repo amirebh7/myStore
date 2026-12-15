@@ -1,7 +1,30 @@
 @import "tailwindcss";
+@import "../src/theme/colors.css";
 
 @theme inline {
   --font-sans: var(--font-vazirmatn), sans-serif;
+  --color-brand-primary: var(--brand-primary);
+  --color-brand-primary-hover: var(--brand-primary-hover);
+  --color-brand-primary-soft: var(--brand-primary-soft);
+  --color-brand-on-primary: var(--brand-on-primary);
+  --color-brand-canvas: var(--brand-canvas);
+  --color-brand-surface: var(--brand-surface);
+  --color-brand-surface-subtle: var(--brand-surface-subtle);
+  --color-brand-surface-hover: var(--brand-surface-hover);
+  --color-brand-showcase-surface: var(--brand-showcase-surface);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-ink-secondary: var(--brand-ink-secondary);
+  --color-brand-ink-muted: var(--brand-ink-muted);
+  --color-brand-border: var(--brand-border);
+  --color-brand-border-strong: var(--brand-border-strong);
+  --color-brand-dot-active: var(--brand-dot-active);
+  --color-brand-dot-inactive: var(--brand-dot-inactive);
+  --color-brand-success: var(--brand-success);
+  --color-brand-success-soft: var(--brand-success-soft);
+  --color-brand-success-border: var(--brand-success-border);
+  --color-brand-danger: var(--brand-danger);
+  --color-brand-danger-soft: var(--brand-danger-soft);
+  --color-brand-danger-border: var(--brand-danger-border);
 }
 
 @layer base {
