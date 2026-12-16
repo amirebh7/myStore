@@ -1,35 +1,19 @@
 import React from 'react';
 import Link from 'next/link';
-import type { Metadata } from 'next';
+import { createPageMetadata } from '../../lib/seo/metadata.ts';
 import { getPublishedBlogPosts } from '../../src/db/chapter9-queries.ts';
-import { getSiteBaseUrl } from '../../lib/seo/seo-and-feeds.ts';
 import { formatJalaliDate, formatToman } from '../../lib/jalali.ts';
 
 export const dynamic = 'force-dynamic';
 
-export async function generateMetadata(): Promise<Metadata> {
-  const baseUrl = getSiteBaseUrl();
-  const title = 'مجله تخصصی ابزارآلات صنعتی و کمپینگ | وبلاگ سئومحور فولاد و قله';
-  const description =
-    'راهنمای تخصصی خرید دریل شارژی براش‌لس، تراز لیزری سبز، چادر کوهنوردی ۴ فصل و نکات ایمنی کارگاه و اکسپدیشن در مجله فولاد و قله.';
-
-  return {
-    title,
-    description,
-    alternates: { canonical: `${baseUrl}/blog` },
-    openGraph: {
-      title,
-      description,
-      url: `${baseUrl}/blog`,
-      siteName: 'فولاد و قله',
-      type: 'website',
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title,
-      description,
-    },
-  };
+export async function generateMetadata() {
+  return createPageMetadata({
+    title: 'مجله تخصصی ابزارآلات صنعتی و کمپینگ',
+    description:
+      'راهنمای خرید ابزار صنعتی، دریل شارژی، تراز لیزری، تجهیزات کوهنوردی و نکات ایمنی کارگاه در مجله فولاد و قله.',
+    path: '/blog',
+    keywords: ['راهنمای خرید ابزار', 'مجله ابزارآلات', 'راهنمای کمپینگ'],
+  });
 }
 
 export default async function BlogIndexPage() {

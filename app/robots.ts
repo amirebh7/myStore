@@ -10,8 +10,23 @@ export default function robots(): MetadataRoute.Robots {
     rules: [
       {
         userAgent: '*',
-        allow: ['/', '/products/', '/blog/', '/api/feeds/torob', '/api/feeds/emalls'],
-        disallow: ['/api/bff/', '/api/auth/'],
+        allow: [
+          '/',
+          '/products/',
+          '/blog/',
+          '/api/bff/media/stream',
+          '/api/feeds/torob',
+          '/api/feeds/emalls',
+        ],
+        disallow: [
+          '/api/',
+          '/dashboard',
+          '/cart',
+          '/login',
+          '/register',
+          '/*?',
+        ],
+
       },
     ],
     sitemap: `${baseUrl}/sitemap.xml`,

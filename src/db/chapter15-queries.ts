@@ -1320,6 +1320,26 @@ export async function getCrmCustomerLazyDetail(
   };
 }
 
+export async function getPublishedCampaignSlugs(): Promise<
+  Array<{ slug: string; lastModified: Date }>
+> {
+  try {
+    const rows = await db
+      .select({ slug: campaignLandingPages.slug, createdAt: campaignLandingPages.createdAt })
+      .from(campaignLandingPages)
+      .where(eq(campaignLandingPages.status, 'PUBLISHED'));
+    return rows.map((row) => ({ slug: row.slug, lastModified: row.createdAt }));
+  } catch (error) {
+    if (!isDatabaseConnectivityError(error)) throw error;
+    return getFallbackStore().campaigns
+      .filter((campaign) => campaign.status === 'PUBLISHED')
+      .map((campaign) => ({
+        slug: campaign.slug,
+        lastModified: new Date(campaign.createdAt),
+      }));
+  }
+}
+
 export async function getCampaignLandingBySlug(slug: string): Promise<{
   campaign: CampaignLandingPageRecord | null;
   featuredVariants: ChapterFifteenVariantStockItem[];

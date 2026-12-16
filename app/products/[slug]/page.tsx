@@ -1,6 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
+import { createPageMetadata } from '../../../lib/seo/metadata.ts';
 import { notFound } from 'next/navigation';
 import { getProductSsrDetailBySlug } from '../../../src/db/chapter9-queries.ts';
 import {
@@ -65,37 +66,28 @@ export async function generateMetadata({
   const { slug } = await params;
   const detail = await getProductSsrDetailBySlug(slug);
   if (!detail) {
-    return {
-      title: 'محصول یافت نشد | فولاد و قله',
-    };
+    return createPageMetadata({
+      title: 'محصول یافت نشد',
+      description: 'محصول درخواستی در کاتالوگ فروشگاه یافت نشد.',
+      path: `/products/${encodeURIComponent(slug)}`,
+      noIndex: true,
+    });
   }
 
-  const baseUrl = getSiteBaseUrl();
   const seoInput = mapDetailToSeoInput(detail);
   const torobEmallsMeta = buildTorobEmallsMetaTags(seoInput);
-  const canonicalUrl = `${baseUrl}/products/${detail.product.slug}`;
-  const description = `خرید ${detail.product.titleFa} برند ${detail.product.brandFa} با ضمانت اصالت سریال، بررسی نظرات خریداران واقعی و ارسال سریع از فروشگاه فولاد و قله.`;
+  const description = `خرید ${detail.product.titleFa} برند ${detail.product.brandFa} با ضمانت اصالت سریال و ارسال سریع از فروشگاه فولاد و قله.`;
 
   return {
-    title: `${detail.product.titleFa} | فولاد و قله`,
-    description,
-    alternates: {
-      canonical: canonicalUrl,
-    },
-    openGraph: {
+    ...createPageMetadata({
       title: `${detail.product.titleFa} | فولاد و قله`,
       description,
-      url: canonicalUrl,
-      siteName: 'فولاد و قله',
-      type: 'website',
-      images: [{ url: `${baseUrl}${seoInput.imagePath}` }],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title: `${detail.product.titleFa} | فولاد و قله`,
-      description,
-    },
-    // تزریق مستقیم متاتگ‌های رسمی ترب و ایمالز داخل <head>
+      path: `/products/${encodeURIComponent(detail.product.slug)}`,
+      image: seoInput.imagePath,
+      imageAlt: detail.product.titleFa,
+      keywords: [detail.product.titleFa, detail.product.brandFa, detail.categoryNameFa],
+    }),
+    // متاتگ‌های سازگاری ترب و ایمالز
     other: torobEmallsMeta,
   };
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Metadata } from 'next';
+import { createPageMetadata } from '../../lib/seo/metadata.ts';
 import StorefrontHomeClient from '../../components/StorefrontHomeClient.tsx';
 import type { FoundationSnapshot } from '../../components/ChapterOneWorkspace.tsx';
 import { getChapterOneFoundationSnapshot } from '../../src/db/queries.ts';
@@ -11,10 +11,12 @@ import {
 } from '../../lib/catalog/storefront-data.ts';
 
 export const dynamic = 'force-dynamic';
-export const metadata: Metadata = {
-  title: 'همه محصولات | فولاد و قله',
-  description: 'جستجو و فیلتر ابزارآلات ساختمانی و تجهیزات کمپینگ در فروشگاه فولاد و قله.',
-};
+export const metadata = createPageMetadata({
+  title: 'همه محصولات',
+  description: 'جستجو و مقایسه محصولات ابزارآلات ساختمانی و تجهیزات کمپینگ در فروشگاه فولاد و قله.',
+  path: '/products',
+  keywords: ['فروش ابزار', 'قیمت ابزار صنعتی', 'خرید تجهیزات کمپینگ'],
+});
 
 type CatalogSearchParams = {
   q?: string | string[];

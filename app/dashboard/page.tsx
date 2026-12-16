@@ -1,5 +1,5 @@
 import React from 'react';
-import type { Metadata } from 'next';
+import { createPageMetadata } from '../../lib/seo/metadata.ts';
 import RoleDashboardShell from '../../components/RoleDashboardShell.tsx';
 import ReactQueryProvider from '../../components/ReactQueryProvider.tsx';
 import type { FoundationSnapshot } from '../../components/ChapterOneWorkspace.tsx';
@@ -29,11 +29,12 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export const metadata: Metadata = {
-  title: 'داشبورد کاربری و مدیریت | فولاد و قله',
-  description:
-    'پنل اختصاصی مشتریان و داشبورد مدیریت فروشگاه فولاد و قله با تفکیک دسترسی بر اساس نقش کاربری',
-};
+export const metadata = createPageMetadata({
+  title: 'داشبورد کاربری و مدیریت',
+  description: 'پنل حساب کاربری و مدیریت فروشگاه فولاد و قله.',
+  path: '/dashboard',
+  noIndex: true,
+});
 
 export default async function DashboardPage() {
   let snapshot: FoundationSnapshot = buildDefaultStorefrontSnapshot();

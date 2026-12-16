@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import type { Metadata } from 'next';
+import { createPageMetadata } from '../../../lib/seo/metadata.ts';
 import { notFound } from 'next/navigation';
 import { getBlogPostDetailBySlug } from '../../../src/db/chapter9-queries.ts';
 import {
@@ -22,30 +23,27 @@ export async function generateMetadata({
   const { slug } = await params;
   const detail = await getBlogPostDetailBySlug(slug);
   if (!detail) {
-    return { title: 'مقاله یافت نشد | فولاد و قله' };
+    return createPageMetadata({
+      title: 'مقاله یافت نشد',
+      description: 'مقالهٔ درخواستی در مجله فولاد و قله یافت نشد.',
+      path: `/blog/${encodeURIComponent(slug)}`,
+      noIndex: true,
+    });
   }
 
-  const baseUrl = getSiteBaseUrl();
-  const canonicalUrl = `${baseUrl}/blog/${detail.post.slug}`;
-  return {
-    title: detail.post.metaTitleFa,
-    description: detail.post.metaDescriptionFa,
-    keywords: [detail.post.focusKeywordFa, detail.post.categoryFa, 'فولاد و قله'],
-    alternates: { canonical: canonicalUrl },
-    openGraph: {
-      title: detail.post.metaTitleFa,
-      description: detail.post.metaDescriptionFa,
-      url: canonicalUrl,
-      siteName: 'فولاد و قله',
-      type: 'article',
-      publishedTime: new Date(detail.post.publishedAt).toISOString(),
-    },
-    twitter: {
-      card: 'summary_large_image',
-      title: detail.post.metaTitleFa,
-      description: detail.post.metaDescriptionFa,
-    },
-  };
+  const { post, relatedProducts } = detail;
+  const image = relatedProducts[0]?.imagePath;
+  return createPageMetadata({
+    title: post.metaTitleFa || post.titleFa,
+    description: post.metaDescriptionFa || post.excerptFa,
+    path: `/blog/${encodeURIComponent(post.slug)}`,
+    type: 'article',
+    image,
+    imageAlt: post.titleFa,
+    keywords: [post.focusKeywordFa, post.categoryFa],
+    publishedTime: post.publishedAt,
+    modifiedTime: post.updatedAt,
+  });
 }
 
 export default async function BlogPostDetailPage({
@@ -62,7 +60,10 @@ export default async function BlogPostDetailPage({
   const { post, relatedProducts } = detail;
   const baseUrl = getSiteBaseUrl();
   const { articleSchema, breadcrumbSchema } = buildBlogArticleJsonLd(
-    post,
+    {
+      ...post,
+      imageUrl: relatedProducts[0]?.imagePath,
+    },
     baseUrl
   );
 

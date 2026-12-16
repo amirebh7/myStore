@@ -1,11 +1,12 @@
-import type { Metadata } from 'next';
+import { createPageMetadata } from '../../lib/seo/metadata.ts';
 import AuthExperience from '../../components/AuthExperience.tsx';
 
-export const metadata: Metadata = {
-  title: 'ورود به حساب کاربری | فولاد و قله',
-  description:
-    'ورود به حساب کاربری در فروشگاه تخصصی ابزارآلات ساختمانی و تجهیزات کمپینگ فولاد و قله',
-};
+export const metadata = createPageMetadata({
+  title: 'ورود به حساب کاربری',
+  description: 'ورود امن به حساب کاربری فروشگاه فولاد و قله.',
+  path: '/login',
+  noIndex: true,
+});
 
 export default function LoginPage() {
   return <AuthExperience initialMode="login" />;

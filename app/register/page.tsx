@@ -1,11 +1,12 @@
-import type { Metadata } from 'next';
+import { createPageMetadata } from '../../lib/seo/metadata.ts';
 import AuthExperience from '../../components/AuthExperience.tsx';
 
-export const metadata: Metadata = {
-  title: 'ثبت‌نام در فروشگاه | فولاد و قله',
-  description:
-    'ایجاد حساب کاربری در فروشگاه تخصصی ابزارآلات ساختمانی و تجهیزات کمپینگ فولاد و قله',
-};
+export const metadata = createPageMetadata({
+  title: 'ثبت‌نام در فروشگاه',
+  description: 'ایجاد حساب کاربری برای خرید از فروشگاه فولاد و قله.',
+  path: '/register',
+  noIndex: true,
+});
 
 export default function RegisterPage() {
   return <AuthExperience initialMode="register" />;

@@ -42,12 +42,21 @@ export interface SeoFeedProductInput {
 }
 
 export function getSiteBaseUrl(requestOrigin?: string): string {
-  const candidate =
-    requestOrigin ||
-    process.env.APP_URL ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    'https://foolad-gholleh.ir';
-  return candidate.replace(/\/+$/, '');
+  const configured = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
+  const candidate = configured || (process.env.NODE_ENV !== 'production' ? requestOrigin : undefined) || 'https://foolad-gholleh.ir';
+  try {
+    const parsed = new URL(candidate);
+    const localHttp =
+      process.env.NODE_ENV !== 'production' &&
+      parsed.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]', '::1'].includes(parsed.hostname);
+    if (parsed.protocol !== 'https:' && !localHttp) {
+      return 'https://foolad-gholleh.ir';
+    }
+    return parsed.origin;
+  } catch {
+    return 'https://foolad-gholleh.ir';
+  }
 }
 
 /**
@@ -192,21 +201,27 @@ export function buildProductJsonLdSchemas(
       name: product.brandFa,
     },
     description: `${product.titleFa} — برند ${product.brandFa} با ${pricing.guaranteeFa} و ارسال مستقیم از انبارهای رسمی فروشگاه فولاد و قله.`,
-    image: [`${baseUrl}${product.imagePath}`],
-    offers: {
-      '@type': 'Offer',
-      url: productUrl,
-      priceCurrency: 'IRT',
-      price: String(pricing.currentPriceToman),
-      availability: pricing.isAvailable
-        ? 'https://schema.org/InStock'
-        : 'https://schema.org/OutOfStock',
-      itemCondition: 'https://schema.org/NewCondition',
-      seller: {
-        '@type': 'Organization',
-        name: 'فولاد و قله',
-      },
-    },
+    image: [new URL(product.imagePath, baseUrl).toString()],
+    ...(!product.isInquireOnly && (pricing.primaryVariant?.priceToman ?? 0) > 0
+      ? {
+          offers: {
+            '@type': 'Offer',
+            url: productUrl,
+            priceCurrency: 'IRR',
+            // Store prices are Toman; Schema.org expects the ISO currency IRR (Rial).
+            price: String((pricing.primaryVariant?.priceToman ?? 0) * 10),
+            availability: pricing.isAvailable
+              ? 'https://schema.org/InStock'
+              : 'https://schema.org/OutOfStock',
+            itemCondition: 'https://schema.org/NewCondition',
+            seller: {
+              '@type': 'Organization',
+              name: 'فولاد و قله',
+              url: baseUrl,
+            },
+          },
+        }
+      : {}),
   };
 
   if (summary.count > 0) {
@@ -293,6 +308,7 @@ export function buildBlogArticleJsonLd(
     authorNameFa: string;
     publishedAt: string | Date;
     updatedAt: string | Date;
+    imageUrl?: string;
   },
   baseUrl: string
 ) {
@@ -301,6 +317,7 @@ export function buildBlogArticleJsonLd(
     articleSchema: {
       '@context': 'https://schema.org',
       '@type': 'BlogPosting',
+      ...(post.imageUrl ? { image: [new URL(post.imageUrl, baseUrl).toString()] } : {}),
       headline: post.titleFa,
       description: post.excerptFa,
       articleSection: post.categoryFa,
@@ -317,6 +334,7 @@ export function buildBlogArticleJsonLd(
         '@type': 'Organization',
         name: 'فولاد و قله',
         url: baseUrl,
+        logo: { '@type': 'ImageObject', url: `${baseUrl}/icon.svg` },
       },
     },
     breadcrumbSchema: {
@@ -346,18 +364,45 @@ export function buildBlogArticleJsonLd(
   };
 }
 
-export function buildStorefrontHomeSchemas(baseUrl: string) {
+export function buildStorefrontHomeSchemas(
+  baseUrl: string,
+  contact: { phone?: string; email?: string; address?: string } = {}
+) {
+  const rawPhone = (contact.phone || '051-38429000').replace(/[۰-۹٠-٩]/g, (digit) => {
+    const persian = '۰۱۲۳۴۵۶۷۸۹';
+    const arabic = '٠١٢٣٤٥٦٧٨٩';
+    return String(Math.max(persian.indexOf(digit), arabic.indexOf(digit)));
+  });
+  const phoneDigits = rawPhone.replace(/\D/g, '');
+  const telephone = phoneDigits.startsWith('0098')
+    ? `+${phoneDigits.slice(2)}`
+    : phoneDigits.startsWith('98')
+      ? `+${phoneDigits}`
+      : phoneDigits.startsWith('0')
+        ? `+98${phoneDigits.slice(1)}`
+        : `+98${phoneDigits}`;
   return {
     organizationSchema: {
       '@context': 'https://schema.org',
       '@type': 'Organization',
       name: 'فولاد و قله',
       url: baseUrl,
+      logo: { '@type': 'ImageObject', url: `${baseUrl}/icon.svg` },
       description:
         'فروشگاه تخصصی ابزارآلات صنعتی ساختمانی و تجهیزات کمپینگ و کوهنوردی با گارانتی اصالت سریال و ارسال سراسری.',
+      ...(contact.address
+        ? {
+            address: {
+              '@type': 'PostalAddress',
+              streetAddress: contact.address,
+              addressCountry: 'IR',
+            },
+          }
+        : {}),
       contactPoint: {
         '@type': 'ContactPoint',
-        telephone: '+98-51-38429000',
+        telephone,
+        ...(contact.email ? { email: contact.email } : {}),
         contactType: 'customer service',
         areaServed: 'IR',
         availableLanguage: 'Persian',

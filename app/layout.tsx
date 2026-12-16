@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
+import { getSiteBaseUrl } from '../lib/seo/seo-and-feeds.ts';
 
 const vazirmatn = localFont({
   src: [
@@ -40,21 +41,33 @@ const vazirmatn = localFont({
   fallback: ['Tahoma', 'Arial', 'sans-serif'],
 });
 
+const defaultTitle = 'فولاد و قله | فروشگاه تخصصی ابزارآلات و تجهیزات کمپینگ';
+const defaultDescription =
+  'خرید ابزارآلات صنعتی و ساختمانی و تجهیزات کمپینگ با ضمانت اصالت، مقایسه مشخصات و ارسال سراسری از فولاد و قله.';
+
 export const metadata: Metadata = {
-  title: 'فولاد و قله | سامانه فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ',
-  description:
-    'پلتفرم جامع فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ با معماری ماژولار، چندانباری، قیمت‌گذاری ارزی و تقویم شمسی',
+  metadataBase: new URL(getSiteBaseUrl()),
+  applicationName: 'فولاد و قله',
+  title: defaultTitle,
+  description: defaultDescription,
+  referrer: 'origin-when-cross-origin',
+  formatDetection: { telephone: false },
   openGraph: {
-    title: 'فولاد و قله | سامانه فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ',
-    description:
-      'پلتفرم جامع فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ با معماری ماژولار، چندانباری، قیمت‌گذاری ارزی و تقویم شمسی',
+    title: defaultTitle,
+    description: defaultDescription,
+    siteName: 'فولاد و قله',
+    locale: 'fa_IR',
     type: 'website',
   },
   twitter: {
-    card: 'summary_large_image',
-    title: 'فولاد و قله | سامانه فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ',
-    description:
-      'پلتفرم جامع فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ با معماری ماژولار، چندانباری، قیمت‌گذاری ارزی و تقویم شمسی',
+    card: 'summary',
+    title: defaultTitle,
+    description: defaultDescription,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: { index: true, follow: true },
   },
 };
 

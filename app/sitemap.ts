@@ -3,6 +3,7 @@ import {
   getPublishedBlogPosts,
   getStorefrontCatalogForSeo,
 } from '../src/db/chapter9-queries.ts';
+import { getPublishedCampaignSlugs } from '../src/db/chapter15-queries.ts';
 import { getSiteBaseUrl } from '../lib/seo/seo-and-feeds.ts';
 
 export const dynamic = 'force-dynamic';
@@ -12,74 +13,78 @@ export const dynamic = 'force-dynamic';
  */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = getSiteBaseUrl();
-  const now = new Date();
 
   const staticRoutes: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}/`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 1.0,
     },
     {
+      url: `${baseUrl}/products`,
+      changeFrequency: 'daily',
+      priority: 0.95,
+    },
+    {
       url: `${baseUrl}/blog`,
-      lastModified: now,
       changeFrequency: 'daily',
       priority: 0.85,
     },
     {
       url: `${baseUrl}/about`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
     {
       url: `${baseUrl}/contact`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.7,
     },
     {
       url: `${baseUrl}/terms`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.65,
     },
     {
       url: `${baseUrl}/privacy`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.65,
     },
     {
       url: `${baseUrl}/return-policy`,
-      lastModified: now,
       changeFrequency: 'monthly',
       priority: 0.75,
     },
   ];
 
   try {
-    const [catalog, posts] = await Promise.all([
+    const [catalog, posts, campaigns] = await Promise.all([
       getStorefrontCatalogForSeo(),
       getPublishedBlogPosts(),
+      getPublishedCampaignSlugs(),
     ]);
 
     const productRoutes: MetadataRoute.Sitemap = catalog.map((p) => ({
-      url: `${baseUrl}/products/${p.slug}`,
-      lastModified: now,
+      url: `${baseUrl}/products/${encodeURIComponent(p.slug)}`,
       changeFrequency: 'daily',
       priority: 0.9,
     }));
 
     const blogRoutes: MetadataRoute.Sitemap = posts.map((post) => ({
-      url: `${baseUrl}/blog/${post.slug}`,
+      url: `${baseUrl}/blog/${encodeURIComponent(post.slug)}`,
       lastModified: new Date(post.updatedAt),
       changeFrequency: 'weekly',
       priority: 0.8,
     }));
 
-    return [...staticRoutes, ...productRoutes, ...blogRoutes];
+    const campaignRoutes: MetadataRoute.Sitemap = campaigns.map((campaign) => ({
+      url: `${baseUrl}/campaigns/${encodeURIComponent(campaign.slug)}`,
+      lastModified: campaign.lastModified,
+      changeFrequency: 'weekly',
+      priority: 0.7,
+    }));
+
+    return [...staticRoutes, ...productRoutes, ...blogRoutes, ...campaignRoutes];
   } catch (error) {
     console.error('Dynamic sitemap generation fallback:', error);
     return staticRoutes;

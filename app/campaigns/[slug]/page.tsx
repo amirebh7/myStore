@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPageMetadata } from '../../../lib/seo/metadata.ts';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
@@ -6,6 +7,27 @@ import CampaignLandingClient from '../../../components/CampaignLandingClient.tsx
 import { getCampaignLandingBySlug } from '../../../src/db/chapter15-queries.ts';
 
 export const dynamic = 'force-dynamic';
+
+export async function generateMetadata(props: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await props.params;
+  const { campaign } = await getCampaignLandingBySlug(slug);
+  if (!campaign || campaign.status !== 'PUBLISHED') {
+    return createPageMetadata({
+      title: 'کمپین یافت نشد',
+      description: 'صفحهٔ کمپین درخواستی در فولاد و قله منتشر نشده است.',
+      path: `/campaigns/${encodeURIComponent(slug)}`,
+      noIndex: true,
+    });
+  }
+  return createPageMetadata({
+    title: campaign.titleFa,
+    description: campaign.subtitleFa || campaign.titleFa,
+    path: `/campaigns/${encodeURIComponent(campaign.slug)}`,
+    keywords: [campaign.titleFa, 'تخفیف ابزارآلات', 'کمپین فولاد و قله'],
+  });
+}
 
 export default async function CampaignDetailPage(props: {
   params: Promise<{ slug: string }>;
