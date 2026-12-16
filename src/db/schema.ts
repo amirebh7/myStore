@@ -61,6 +61,10 @@ export const categories = pgTable('categories', {
   nameFa: text('name_fa').notNull(),
   domainType: text('domain_type').notNull(), // CONSTRUCTION_TOOLS | CAMPING_GEAR
   requiresSerialTracking: boolean('requires_serial_tracking').default(true).notNull(),
+  // Hierarchy and display metadata are persisted so category editing survives deploys.
+  parentSlug: text('parent_slug'),
+  iconKey: text('icon_key').default('grid').notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 

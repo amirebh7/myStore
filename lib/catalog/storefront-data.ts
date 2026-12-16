@@ -296,6 +296,16 @@ function getCustomNodes(): HierarchicalCategory[] {
   return global._customCategoryNodes;
 }
 
+export function isBuiltInCategory(slug: string): boolean {
+  return DEFAULT_HIERARCHICAL_CATEGORIES.some((category) => category.slug === slug);
+}
+
+export function removeCustomCategoryNode(slug: string): void {
+  const custom = getCustomNodes();
+  const index = custom.findIndex((category) => category.slug === slug);
+  if (index >= 0) custom.splice(index, 1);
+}
+
 export function registerCustomCategoryNode(node: Omit<HierarchicalCategory, 'id' | 'sortOrder'>): HierarchicalCategory {
   const custom = getCustomNodes();
   const existingIdx = custom.findIndex((c) => c.slug === node.slug);
@@ -319,6 +329,9 @@ export function buildMergedHierarchicalCategories(
     nameFa: string;
     domainType: string;
     requiresSerialTracking: boolean;
+    parentSlug?: string | null;
+    iconKey?: string;
+    sortOrder?: number;
   }> = []
 ): HierarchicalCategory[] {
   const map = new Map<string, HierarchicalCategory>();
@@ -335,6 +348,12 @@ export function buildMergedHierarchicalCategories(
         id: dbCat.id,
         nameFa: dbCat.nameFa,
         requiresSerialTracking: dbCat.requiresSerialTracking,
+        parentSlug:
+          dbCat.parentSlug === undefined
+            ? existing.parentSlug
+            : dbCat.parentSlug || null,
+        iconKey: (dbCat.iconKey as CategoryIconKey | undefined) || existing.iconKey,
+        sortOrder: dbCat.sortOrder ?? existing.sortOrder,
       });
     } else {
       map.set(dbCat.slug, {
@@ -346,9 +365,11 @@ export function buildMergedHierarchicalCategories(
             ? 'CAMPING_GEAR'
             : 'CONSTRUCTION_TOOLS',
         requiresSerialTracking: dbCat.requiresSerialTracking,
-        parentSlug: null,
-        iconKey: dbCat.domainType === 'CAMPING_GEAR' ? 'tent' : 'drill',
-        sortOrder: 80 + dbCat.id,
+        parentSlug: dbCat.parentSlug || null,
+        iconKey:
+          (dbCat.iconKey as CategoryIconKey | undefined) ||
+          (dbCat.domainType === 'CAMPING_GEAR' ? 'tent' : 'drill'),
+        sortOrder: dbCat.sortOrder ?? 80 + dbCat.id,
       });
     }
   }

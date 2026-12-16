@@ -108,6 +108,45 @@ const PRODUCT_IMAGE_MAP: Record<string, StaticImageData> = {
   stove: stoveImg,
 };
 
+const WORKSPACE_NAV_GROUPS = [
+  {
+    title: 'فروش و کاتالوگ',
+    links: [
+      ['storefront', 'ویترین و نمای کلی'],
+      ['chapter-3-hub', 'کاتالوگ و مشخصات محصول'],
+      ['chapter-4-hub', 'انبار و بارکد'],
+      ['chapter-5-hub', 'سبد خرید و سفارش'],
+      ['chapter-6-hub', 'ارسال و پرداخت'],
+      ['chapter-7-hub', 'مرجوعی و کیف پول'],
+      ['chapter-8-hub', 'سفارش‌ها و گزارش‌ها'],
+      ['chapter-9-hub', 'محتوا و سئو'],
+    ],
+  },
+  {
+    title: 'مدیریت و رشد کسب‌وکار',
+    links: [
+      ['chapter-2-hub', 'کاربران و دسترسی‌ها'],
+      ['launch-ops', 'راه‌اندازی و پشتیبان‌گیری'],
+      ['currency-pricing-hub', 'قیمت‌گذاری ارزی'],
+      ['accounting-hub', 'حسابداری'],
+      ['marketplace-hub', 'مارکت‌پلیس‌ها'],
+      ['b2b-bnpl-hub', 'فروش سازمانی و اعتباری'],
+      ['crm-marketing-hub', 'مشتریان و بازاریابی'],
+      ['competitor-repricing-hub', 'پایش و بازقیمت‌گذاری'],
+      ['tax-shipping-hub', 'مالیات و ارسال'],
+      ['ecosystem-hub', 'فروشندگان و همکاری در فروش'],
+    ],
+  },
+  {
+    title: 'ابزارهای فنی',
+    links: [
+      ['zod-lab', 'آزمایش اعتبارسنجی اطلاعات'],
+      ['schema-inspector', 'ساختار و گزارش سامانه'],
+      ['roadmap', 'نقشهٔ راه'],
+    ],
+  },
+] as const;
+
 export interface FoundationSnapshot {
   vendors: Array<{
     id: number;
@@ -2310,7 +2349,7 @@ export default function ChapterOneWorkspace({
     <>
     <div className="min-h-screen flex flex-col bg-white text-slate-900 print:hidden">
       {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-8 px-6 lg:px-12 py-4 bg-white/95 backdrop-blur border-b border-slate-200">
+      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 px-3 sm:px-6 lg:px-12 py-3 bg-white/95 backdrop-blur border-b border-slate-200">
         {/* Zone 1: Single text element wordmark */}
         <a
           href="#storefront"
@@ -2319,42 +2358,36 @@ export default function ChapterOneWorkspace({
           فولاد و قله
         </a>
 
-        {/* Zone 2: 5 concise single-line text navigation links */}
-        <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600">
-          <a
-            href="#storefront"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            ویترین فروشگاه
-          </a>
-          <a
-            href="#chapter-8-hub"
-            className="text-blue-600 font-semibold hover:text-blue-700 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            فصل ۸: پنل ادمین و چاپ A5/A4
-          </a>
-          <a
-            href="#chapter-7-hub"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            فصل ۷: مرجوعی و کیف پول
-          </a>
-          <a
-            href="#chapter-6-hub"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            فصل ۶: ارسال و شاپرک
-          </a>
-          <a
-            href="#roadmap"
-            className="hover:text-slate-900 hover:underline underline-offset-8 transition-colors whitespace-nowrap shrink-0"
-          >
-            نقشه راه ۱۸ فصلی
-          </a>
-        </nav>
+        {/* Responsive, grouped navigation for every operational area */}
+        <details className="relative order-3 w-full md:order-2 md:w-auto">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary [&::-webkit-details-marker]:hidden">
+            <Layers className="h-4 w-4" aria-hidden="true" />
+            <span>رفتن به بخش</span>
+            <span aria-hidden="true" className="text-xs">⌄</span>
+          </summary>
+          <nav aria-label="ناوبری پنل مدیریت" className="absolute right-0 top-[calc(100%+0.5rem)] z-50 grid max-h-[min(70vh,36rem)] w-[min(94vw,48rem)] grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:grid-cols-2">
+            {WORKSPACE_NAV_GROUPS.map((group) => (
+              <section key={group.title} className="space-y-2">
+                <h2 className="border-b border-slate-100 pb-2 text-xs font-extrabold text-slate-500">{group.title}</h2>
+                <div className="grid grid-cols-1 gap-1">
+                  {group.links.map(([id, label]) => (
+                    <a
+                      key={id}
+                      href={`#${id}`}
+                      onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
+                      className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-brand-primary-soft hover:text-brand-primary focus-visible:outline-2 focus-visible:outline-brand-primary"
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </nav>
+        </details>
 
         {/* Zone 3: 1 primary action */}
-        <div className="flex items-center shrink-0">
+        <div className="order-2 ml-auto flex shrink-0 items-center md:order-3">
           {currentUser ? (
             <button
               onClick={handleLogout}
@@ -2401,7 +2434,22 @@ export default function ChapterOneWorkspace({
         </div>
       )}
 
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-6 lg:px-12 py-10 space-y-20">
+      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 lg:px-12 py-5 sm:py-8 space-y-12 sm:space-y-16">
+        <section aria-labelledby="workspace-title" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-brand-primary">مرکز مدیریت فروشگاه</p>
+              <h1 id="workspace-title" className="text-xl sm:text-2xl font-extrabold text-slate-900">کنسول عملیات و محتوا</h1>
+              <p className="max-w-2xl text-sm leading-6 text-slate-600">از «رفتن به بخش» یک حوزه را انتخاب کنید؛ ابزارهای کاتالوگ، سفارش، انبار، محتوا و تنظیمات در گروه‌های مشخص قرار گرفته‌اند.</p>
+            </div>
+            <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:min-w-[22rem]">
+              <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.products.length}</p><p className="text-[11px] text-slate-500">محصول</p></div>
+              <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.orders.length}</p><p className="text-[11px] text-slate-500">سفارش</p></div>
+              <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.categories.length}</p><p className="text-[11px] text-slate-500">دسته</p></div>
+            </div>
+          </div>
+        </section>
+
         {/* SECTION 1: Storefront Foundation, Split Hero & Chapter 3 Matrix Catalog */}
         <section id="storefront" className="space-y-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">

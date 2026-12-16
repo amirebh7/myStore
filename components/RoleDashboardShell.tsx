@@ -9,6 +9,9 @@ import {
   Home,
   LayoutDashboard,
   Lock,
+  Pencil,
+  Search,
+  Trash2,
   LogIn,
   LogOut,
   Package,
@@ -145,6 +148,8 @@ export default function RoleDashboardShell({
   const [catIconKey, setCatIconKey] = useState<CategoryIconKey>('drill');
   const [catSerialRequired, setCatSerialRequired] = useState(true);
   const [catSaving, setCatSaving] = useState(false);
+  const [catEditingSlug, setCatEditingSlug] = useState<string | null>(null);
+  const [catSearch, setCatSearch] = useState('');
   const [catFeedback, setCatFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -364,7 +369,7 @@ export default function RoleDashboardShell({
           'X-Requested-With': 'BFF-Client',
         },
         body: JSON.stringify({
-          action: 'CREATE_CATEGORY',
+          action: catEditingSlug ? 'UPDATE_CATEGORY' : 'CREATE_CATEGORY',
           nameFa: catNameFa,
           slug: catSlug,
           domainType: catDomain,
@@ -382,11 +387,53 @@ export default function RoleDashboardShell({
       }
       setCatNameFa('');
       setCatSlug('');
+      setCatParentSlug('');
+      setCatEditingSlug(null);
       setCatFeedback({ type: 'success', text: json.messageFa });
     } catch (err) {
       setCatFeedback({
         type: 'error',
         text: err instanceof Error ? err.message : 'خطا در ثبت دسته‌بندی.',
+      });
+    } finally {
+      setCatSaving(false);
+    }
+  };
+
+  const beginEditCategory = (category: HierarchicalCategory) => {
+    setCatEditingSlug(category.slug);
+    setCatNameFa(category.nameFa);
+    setCatSlug(category.slug);
+    setCatDomain(category.domainType);
+    setCatParentSlug(category.parentSlug || '');
+    setCatIconKey(category.iconKey);
+    setCatSerialRequired(category.requiresSerialTracking);
+    setCatFeedback(null);
+    document.getElementById('category-editor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleDeleteCategory = async (category: HierarchicalCategory) => {
+    if (!window.confirm(`دستهٔ «${category.nameFa}» حذف شود؟ این عمل برگشت‌پذیر نیست.`)) return;
+    setCatSaving(true);
+    setCatFeedback(null);
+    try {
+      const res = await fetch('/api/bff/categories', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({ action: 'DELETE_CATEGORY', slug: category.slug }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error || 'حذف دسته انجام نشد.');
+      if (Array.isArray(json.categories)) setCategories(json.categories);
+      setCatFeedback({ type: 'success', text: json.messageFa });
+    } catch (err) {
+      setCatFeedback({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'خطا در حذف دسته‌بندی.',
       });
     } finally {
       setCatSaving(false);
@@ -409,6 +456,35 @@ export default function RoleDashboardShell({
     }
     return map;
   }, [categories]);
+
+  const filteredParentCategories = useMemo(() => {
+    const query = catSearch.trim().toLocaleLowerCase('fa');
+    if (!query) return parentCategories;
+    return parentCategories.filter((parent) => {
+      const children = subcategoriesByParent.get(parent.slug) || [];
+      return (
+        parent.nameFa.toLocaleLowerCase('fa').includes(query) ||
+        parent.slug.toLowerCase().includes(query) ||
+        children.some(
+          (child) =>
+            child.nameFa.toLocaleLowerCase('fa').includes(query) ||
+            child.slug.toLowerCase().includes(query)
+        )
+      );
+    });
+  }, [catSearch, parentCategories, subcategoriesByParent]);
+
+  const getVisibleChildren = (parentSlug: string) => {
+    const children = subcategoriesByParent.get(parentSlug) || [];
+    const query = catSearch.trim().toLocaleLowerCase('fa');
+    return query
+      ? children.filter(
+          (child) =>
+            child.nameFa.toLocaleLowerCase('fa').includes(query) ||
+            child.slug.toLowerCase().includes(query)
+        )
+      : children;
+  };
 
   const cartTotalToman = useMemo(
     () =>
@@ -574,8 +650,8 @@ export default function RoleDashboardShell({
     return (
       <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink flex flex-col">
         <header className="sticky top-0 z-40 bg-brand-surface border-b border-brand-border">
-          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
+          <div className="max-w-[1360px] mx-auto w-full px-3 sm:px-6 lg:px-8 min-h-16 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="min-w-0 w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-4">
               <Link
                 href="/"
                 className="text-lg font-extrabold text-brand-ink whitespace-nowrap"
@@ -585,16 +661,17 @@ export default function RoleDashboardShell({
               <span className="text-brand-border-strong" aria-hidden="true">
                 |
               </span>
-              <span className="text-xs sm:text-sm font-bold text-brand-primary whitespace-nowrap">
+              <span className="min-w-0 truncate text-xs sm:text-sm font-bold text-brand-primary" title={`پنل مدیریت و عملیات (${user.fullNameFa})`}>
                 پنل مدیریت و عملیات ({user.fullNameFa})
               </span>
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setAdminTab('categories')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                aria-pressed={adminTab === 'categories'}
+                className={`inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   adminTab === 'categories'
                     ? 'bg-brand-primary text-brand-on-primary'
                     : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
@@ -606,14 +683,15 @@ export default function RoleDashboardShell({
               <button
                 type="button"
                 onClick={() => setAdminTab('operations')}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                aria-pressed={adminTab === 'operations'}
+                className={`inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   adminTab === 'operations'
                     ? 'bg-brand-primary text-brand-on-primary'
                     : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
                 }`}
               >
                 <LayoutDashboard className="w-4 h-4" />
-                <span>کنسول کامل عملیات</span>
+                <span>همهٔ ابزارهای مدیریت</span>
               </button>
               <Link
                 href="/"
@@ -638,18 +716,20 @@ export default function RoleDashboardShell({
           <main className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Create Category / Subcategory Form */}
-              <section className="lg:col-span-5 bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-5">
+              <section id="category-editor" className="scroll-mt-28 lg:col-span-5 bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-6 space-y-5">
                 <div className="space-y-1">
+                  <p className="text-xs font-bold text-brand-primary">مدیریت کاتالوگ</p>
                   <h1 className="text-lg font-extrabold text-brand-ink">
-                    تعریف دسته‌بندی یا زیرشاخه جدید
+                    {catEditingSlug ? 'ویرایش دسته‌بندی' : 'افزودن دسته‌بندی'}
                   </h1>
-                  <p className="text-xs text-brand-ink-muted">
-                    شاخه‌ها و زیرشاخه‌های جدید بلافاصله در مگامنو و فیلتر صفحه اصلی نمایش داده می‌شوند.
+                  <p className="text-xs text-brand-ink-muted leading-6">
+                    دسته‌های اصلی و زیرشاخه‌ها را از همین‌جا بسازید یا ویرایش کنید. تغییرات پس از ذخیره در ساختار دسته‌بندی فروشگاه اعمال می‌شوند.
                   </p>
                 </div>
 
                 {catFeedback && (
                   <div
+                    role={catFeedback.type === 'error' ? 'alert' : 'status'}
                     className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
                       catFeedback.type === 'success'
                         ? 'bg-brand-success-soft text-brand-success border-brand-success-border'
@@ -688,6 +768,7 @@ export default function RoleDashboardShell({
                       type="text"
                       dir="ltr"
                       required
+                      readOnly={Boolean(catEditingSlug)}
                       value={catSlug}
                       onChange={(e) =>
                         setCatSlug(
@@ -695,7 +776,7 @@ export default function RoleDashboardShell({
                         )
                       }
                       placeholder="pressure-washers"
-                      className="w-full h-11 px-3.5 rounded-xl border border-brand-border bg-brand-surface text-sm font-mono focus:outline-none focus:border-brand-primary"
+                      className="w-full h-11 px-3.5 rounded-xl border border-brand-border bg-brand-surface text-sm font-mono focus:outline-none focus:border-brand-primary read-only:bg-brand-surface-subtle read-only:text-brand-ink-muted"
                     />
                   </div>
 
@@ -777,76 +858,121 @@ export default function RoleDashboardShell({
                     </label>
                   </div>
 
-                  <button
-                    type="submit"
-                    disabled={catSaving}
-                    className="w-full h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
-                  >
-                    <PlusCircle className="w-4 h-4" />
-                    <span>
-                      {catSaving
-                        ? 'در حال ثبت...'
-                        : catParentSlug
-                        ? 'ایجاد زیرشاخه جدید'
-                        : 'ایجاد دسته‌بندی اصلی'}
-                    </span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="submit"
+                      disabled={catSaving}
+                      className="w-full h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {catEditingSlug ? <Pencil className="w-4 h-4" /> : <PlusCircle className="w-4 h-4" />}
+                      <span>
+                        {catSaving
+                          ? 'در حال ذخیره...'
+                          : catEditingSlug
+                            ? 'ذخیرهٔ تغییرات'
+                            : catParentSlug
+                              ? 'ایجاد زیرشاخه'
+                              : 'ایجاد دستهٔ اصلی'}
+                      </span>
+                    </button>
+                    {catEditingSlug && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatEditingSlug(null);
+                          setCatNameFa('');
+                          setCatSlug('');
+                          setCatParentSlug('');
+                          setCatFeedback(null);
+                        }}
+                        className="h-11 px-5 rounded-xl border border-brand-border text-sm font-semibold hover:bg-brand-surface-subtle"
+                      >
+                        انصراف
+                      </button>
+                    )}
+                  </div>
                 </form>
               </section>
 
-              {/* Live Category & Subcategory Tree */}
-              <section className="lg:col-span-7 bg-brand-surface border border-brand-border rounded-2xl p-6 space-y-4">
-                <div className="flex items-center justify-between border-b border-brand-border pb-3">
-                  <h2 className="text-base font-extrabold text-brand-ink">
-                    ساختار درختی دسته‌بندی‌ها و زیرشاخه‌های فعال
-                  </h2>
-                  <span className="text-xs text-brand-ink-muted tabular-nums">
-                    {parentCategories.length} شاخه اصلی · {categories.length - parentCategories.length} زیرشاخه
-                  </span>
+              {/* Category hierarchy with per-node management controls */}
+              <section className="lg:col-span-7 bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-6 space-y-4">
+                <div className="space-y-3 border-b border-brand-border pb-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h2 className="text-base font-extrabold text-brand-ink">ساختار دسته‌بندی‌ها</h2>
+                      <p className="mt-1 text-xs text-brand-ink-muted">برای ویرایش هر شاخه، دکمهٔ ویرایش همان ردیف را بزنید.</p>
+                    </div>
+                    <span className="rounded-full bg-brand-primary-soft px-3 py-1 text-xs font-bold text-brand-primary tabular-nums">
+                      {parentCategories.length} اصلی · {categories.length - parentCategories.length} زیرشاخه
+                    </span>
+                  </div>
+                  <label className="relative block">
+                    <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-ink-muted" aria-hidden="true" />
+                    <input
+                      type="search"
+                      value={catSearch}
+                      onChange={(e) => setCatSearch(e.target.value)}
+                      placeholder="جست‌وجوی نام یا شناسهٔ دسته..."
+                      aria-label="جست‌وجو در دسته‌بندی‌ها"
+                      className="h-11 w-full rounded-xl border border-brand-border bg-brand-surface pr-10 pl-3 text-sm focus:outline-none focus:border-brand-primary"
+                    />
+                  </label>
                 </div>
 
                 <div className="space-y-3">
-                  {parentCategories.map((parent) => {
-                    const children =
-                      subcategoriesByParent.get(parent.slug) || [];
+                  {filteredParentCategories.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-brand-border p-8 text-center text-sm text-brand-ink-muted">
+                      نتیجه‌ای برای «{catSearch}» پیدا نشد.
+                    </div>
+                  ) : filteredParentCategories.map((parent) => {
+                    const children = getVisibleChildren(parent.slug);
                     return (
-                      <div
+                      <article
                         key={parent.slug}
-                        className="p-4 rounded-xl border border-brand-border bg-brand-surface-subtle space-y-2.5"
+                        className="rounded-xl border border-brand-border bg-brand-surface-subtle p-3 sm:p-4 space-y-3"
                       >
-                        <div className="flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-extrabold text-brand-ink">
-                              {parent.nameFa}
-                            </span>
-                            <span className="text-[11px] font-mono text-brand-ink-muted">
-                              ({parent.slug})
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-extrabold text-brand-ink">{parent.nameFa}</span>
+                              <span className="rounded-md bg-brand-surface px-2 py-0.5 text-[11px] font-mono text-brand-ink-muted" dir="ltr">{parent.slug}</span>
+                            </div>
+                            <span className="text-xs text-brand-ink-secondary">
+                              {parent.domainType === 'CAMPING_GEAR' ? 'تجهیزات کمپینگ و صعود' : 'ابزارآلات ساختمانی'}
+                              {' · '}{parent.requiresSerialTracking ? 'رهگیری سریال فعال' : 'بدون الزام سریال'}
                             </span>
                           </div>
-                          <span className="text-xs text-brand-ink-secondary">
-                            {parent.domainType === 'CAMPING_GEAR'
-                              ? 'تجهیزات کمپینگ'
-                              : 'ابزارآلات ساختمانی'}
-                          </span>
+                          <div className="flex shrink-0 gap-2">
+                            <button type="button" onClick={() => beginEditCategory(parent)} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-brand-border bg-brand-surface px-3 text-xs font-bold hover:border-brand-primary hover:text-brand-primary" aria-label={`ویرایش ${parent.nameFa}`}>
+                              <Pencil className="h-3.5 w-3.5" /> ویرایش
+                            </button>
+                            <button type="button" disabled={catSaving} onClick={() => void handleDeleteCategory(parent)} className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-brand-danger-border bg-brand-surface text-brand-danger hover:bg-brand-danger-soft disabled:opacity-50" aria-label={`حذف ${parent.nameFa}`} title="حذف دسته">
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
 
                         {children.length > 0 ? (
-                          <div className="flex flex-wrap gap-2 pt-1">
-                            {children.map((sub) => (
-                              <span
-                                key={sub.slug}
-                                className="px-3 py-1 rounded-lg bg-brand-surface border border-brand-border text-xs font-medium text-brand-ink"
-                              >
-                                {sub.nameFa}
-                              </span>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 border-t border-brand-border pt-3">
+                            {children.map((child) => (
+                              <div key={child.slug} className="flex min-w-0 items-center justify-between gap-2 rounded-lg border border-brand-border bg-brand-surface px-3 py-2">
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-bold text-brand-ink">{child.nameFa}</p>
+                                  <p className="truncate font-mono text-[10px] text-brand-ink-muted" dir="ltr">{child.slug}</p>
+                                </div>
+                                <div className="flex shrink-0 gap-1">
+                                  <button type="button" onClick={() => beginEditCategory(child)} className="h-8 w-8 rounded-lg text-brand-ink-secondary hover:bg-brand-primary-soft hover:text-brand-primary" aria-label={`ویرایش ${child.nameFa}`} title="ویرایش"><Pencil className="mx-auto h-3.5 w-3.5" /></button>
+                                  <button type="button" disabled={catSaving} onClick={() => void handleDeleteCategory(child)} className="h-8 w-8 rounded-lg text-brand-danger hover:bg-brand-danger-soft disabled:opacity-50" aria-label={`حذف ${child.nameFa}`} title="حذف"><Trash2 className="mx-auto h-3.5 w-3.5" /></button>
+                                </div>
+                              </div>
                             ))}
                           </div>
                         ) : (
-                          <p className="text-xs text-brand-ink-muted">
-                            هنوز زیرشاخه‌ای برای این دسته ثبت نشده است.
+                          <p className="border-t border-brand-border pt-3 text-xs text-brand-ink-muted">
+                            {catSearch ? 'زیرشاخه‌ای با این عبارت پیدا نشد.' : 'هنوز زیرشاخه‌ای ثبت نشده است.'}
                           </p>
                         )}
-                      </div>
+                      </article>
                     );
                   })}
                 </div>
@@ -875,8 +1001,8 @@ export default function RoleDashboardShell({
   return (
     <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink flex flex-col">
       <header className="sticky top-0 z-30 bg-brand-surface border-b border-brand-border">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
+        <div className="max-w-[1280px] mx-auto w-full px-3 sm:px-6 lg:px-8 min-h-16 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="min-w-0 flex items-center gap-2 sm:gap-3">
             <Link
               href="/"
               className="text-lg font-extrabold text-brand-ink whitespace-nowrap"
@@ -891,10 +1017,10 @@ export default function RoleDashboardShell({
             </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex w-full sm:w-auto items-center gap-2">
             <Link
               href="/"
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-brand-border bg-brand-surface-subtle hover:bg-brand-surface-hover text-xs font-medium whitespace-nowrap"
+              className="inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-3 sm:px-4 py-2 rounded-xl border border-brand-border bg-brand-surface-subtle hover:bg-brand-surface-hover text-xs font-medium whitespace-nowrap"
             >
               <Home className="w-4 h-4" />
               <span>بازگشت به فروشگاه</span>
@@ -911,7 +1037,7 @@ export default function RoleDashboardShell({
         </div>
       </header>
 
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* Customer Sidebar */}
         <aside className="lg:col-span-3 bg-brand-surface border border-brand-border rounded-2xl p-4 space-y-4">
           <div className="pb-4 border-b border-brand-border space-y-1">
