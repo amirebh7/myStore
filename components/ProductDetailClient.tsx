@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   CheckCircle2,
@@ -13,6 +14,11 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { formatJalaliDate, formatToman } from '../lib/jalali.ts';
+import {
+  isStorefrontCartItem,
+  STOREFRONT_CART_STORAGE_KEY,
+  type StorefrontCartItem,
+} from '../lib/cart/storefront-cart.ts';
 
 export interface ProductDetailClientProps {
   product: {
@@ -27,6 +33,7 @@ export interface ProductDetailClientProps {
     weightGrams: number;
     dimensionsCm: string;
     imagePath: string;
+    imageKey: string;
     specsJson: Record<string, string>;
   };
   variants: Array<{
@@ -142,6 +149,51 @@ export default function ProductDetailClient({
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'خطا در افزودن کالا به سبد خرید.');
       }
+
+      // Keep the customer-facing cart page in sync with the product purchase flow.
+      try {
+        const stored = window.localStorage.getItem(STOREFRONT_CART_STORAGE_KEY);
+        const parsed: unknown = stored ? JSON.parse(stored) : [];
+        const cart: StorefrontCartItem[] = Array.isArray(parsed)
+          ? parsed.filter(isStorefrontCartItem)
+          : [];
+        const existingIndex = cart.findIndex(
+          (item) => item?.variantId === activeVariant.id
+        );
+        const maxSellable = Math.max(1, activeVariant.sellableQty);
+
+        if (existingIndex >= 0) {
+          cart[existingIndex] = {
+            ...cart[existingIndex],
+            maxSellable,
+            quantity: Math.min(
+              maxSellable,
+              Math.max(1, cart[existingIndex].quantity + 1)
+            ),
+          };
+        } else {
+          cart.push({
+            variantId: activeVariant.id,
+            productId: product.id,
+            slug: product.slug,
+            titleFa: product.titleFa,
+            variantLabel: activeVariant.sizeOrModelFa,
+            sku: activeVariant.sku,
+            imageKey: product.imageKey,
+            unitPriceToman: activeVariant.priceToman,
+            quantity: 1,
+            maxSellable,
+          });
+        }
+
+        window.localStorage.setItem(
+          STOREFRONT_CART_STORAGE_KEY,
+          JSON.stringify(cart)
+        );
+      } catch {
+        // Server-side cart reservation succeeded; local persistence is best effort.
+      }
+
       setAddedToCartCount((c) => c + 1);
       setFeedback({
         type: 'success',
@@ -285,12 +337,13 @@ export default function ProductDetailClient({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Product Media Column */}
         <div className="lg:col-span-6 space-y-4">
-          <div className="aspect-[4/3] w-full bg-slate-100 rounded-2xl overflow-hidden border border-slate-200">
-            <img
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+            <Image
               src={product.imagePath}
               alt={product.titleFa}
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover"
+              fill
+              sizes="(max-width: 1024px) 100vw, 50vw"
+              className="object-cover"
             />
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
@@ -411,7 +464,7 @@ export default function ProductDetailClient({
                 </span>
               </button>
               <Link
-                href="/#chapter-5-hub"
+                href="/cart"
                 className="min-h-[48px] inline-flex items-center justify-center px-4 py-3 text-xs font-semibold text-slate-800 bg-slate-100 rounded-xl hover:bg-slate-200 transition-colors whitespace-nowrap"
               >
                 مشاهده سبد و تسویه

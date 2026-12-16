@@ -28,12 +28,176 @@
   --color-brand-warning: var(--brand-warning);
   --color-brand-warning-soft: var(--brand-warning-soft);
   --color-brand-warning-border: var(--brand-warning-border);
+  --color-brand-footer: var(--brand-footer);
+  --color-brand-footer-surface: var(--brand-footer-surface);
+  --color-brand-footer-border: var(--brand-footer-border);
+  --color-brand-footer-text: var(--brand-footer-text);
+  --color-brand-footer-muted: var(--brand-footer-muted);
+  --color-brand-footer-accent: var(--brand-footer-accent);
+
+  /* Compatibility aliases: legacy utility classes now inherit the central palette. */
+  --color-white: var(--brand-surface);
+  --color-black: var(--brand-ink);
+  --color-slate-50: var(--brand-surface-subtle);
+  --color-slate-100: var(--brand-surface-subtle);
+  --color-slate-200: var(--brand-border);
+  --color-slate-300: var(--brand-border-strong);
+  --color-slate-400: var(--brand-ink-muted);
+  --color-slate-500: var(--brand-ink-muted);
+  --color-slate-600: var(--brand-ink-secondary);
+  --color-slate-700: var(--brand-ink-secondary);
+  --color-slate-800: var(--brand-ink);
+  --color-slate-900: var(--brand-ink);
+  --color-slate-950: var(--brand-ink);
+  --color-blue-50: var(--brand-primary-soft);
+  --color-blue-100: var(--brand-primary-soft);
+  --color-blue-200: var(--brand-primary-soft);
+  --color-blue-300: var(--brand-primary);
+  --color-blue-400: var(--brand-primary);
+  --color-blue-500: var(--brand-primary);
+  --color-blue-600: var(--brand-primary);
+  --color-blue-700: var(--brand-primary-hover);
+  --color-blue-800: var(--brand-primary-hover);
+  --color-blue-900: var(--brand-primary-hover);
+  --color-rose-50: var(--brand-primary-soft);
+  --color-rose-100: var(--brand-primary-soft);
+  --color-rose-200: var(--brand-primary-soft);
+  --color-rose-300: var(--brand-primary);
+  --color-rose-600: var(--brand-primary);
+  --color-rose-700: var(--brand-primary-hover);
+  --color-rose-800: var(--brand-primary-hover);
+  --color-rose-900: var(--brand-primary-hover);
+  --color-red-50: var(--brand-danger-soft);
+  --color-red-100: var(--brand-danger-soft);
+  --color-red-200: var(--brand-danger-border);
+  --color-red-300: var(--brand-danger-border);
+  --color-red-400: var(--brand-danger);
+  --color-red-600: var(--brand-danger);
+  --color-red-700: var(--brand-danger);
+  --color-red-800: var(--brand-danger);
+  --color-red-900: var(--brand-danger);
+  --color-emerald-50: var(--brand-success-soft);
+  --color-emerald-100: var(--brand-success-soft);
+  --color-emerald-200: var(--brand-success-border);
+  --color-emerald-300: var(--brand-success-border);
+  --color-emerald-400: var(--brand-success);
+  --color-emerald-500: var(--brand-success);
+  --color-emerald-600: var(--brand-success);
+  --color-emerald-700: var(--brand-success);
+  --color-emerald-800: var(--brand-success);
+  --color-emerald-900: var(--brand-success);
+  --color-emerald-950: var(--brand-success);
+  --color-green-50: var(--brand-success-soft);
+  --color-green-100: var(--brand-success-soft);
+  --color-green-200: var(--brand-success-border);
+  --color-green-300: var(--brand-success-border);
+  --color-green-400: var(--brand-success);
+  --color-green-500: var(--brand-success);
+  --color-green-600: var(--brand-success);
+  --color-green-700: var(--brand-success);
+  --color-green-800: var(--brand-success);
+  --color-green-900: var(--brand-success);
+  --color-amber-50: var(--brand-warning-soft);
+  --color-amber-100: var(--brand-warning-soft);
+  --color-amber-200: var(--brand-warning-border);
+  --color-amber-300: var(--brand-warning-border);
+  --color-amber-400: var(--brand-warning);
+  --color-amber-500: var(--brand-warning);
+  --color-amber-600: var(--brand-warning);
+  --color-amber-700: var(--brand-warning);
+  --color-amber-800: var(--brand-warning);
+  --color-amber-900: var(--brand-warning);
+  --color-amber-950: var(--brand-warning);
+  --color-indigo-50: var(--brand-primary-soft);
+  --color-indigo-100: var(--brand-primary-soft);
+  --color-indigo-200: var(--brand-primary-soft);
+  --color-indigo-500: var(--brand-primary);
+  --color-indigo-600: var(--brand-primary);
+  --color-indigo-700: var(--brand-primary-hover);
+  --color-indigo-800: var(--brand-primary-hover);
+  --color-sky-50: var(--brand-primary-soft);
+  --color-sky-100: var(--brand-primary-soft);
+  --color-sky-200: var(--brand-primary-soft);
+  --color-sky-500: var(--brand-primary);
+  --color-sky-600: var(--brand-primary);
+  --color-sky-700: var(--brand-primary-hover);
+  --color-teal-50: var(--brand-success-soft);
+  --color-teal-100: var(--brand-success-soft);
+  --color-teal-200: var(--brand-success-border);
+  --color-teal-500: var(--brand-success);
+  --color-teal-600: var(--brand-success);
+  --color-teal-700: var(--brand-success);
+  --color-violet-50: var(--brand-primary-soft);
+  --color-violet-100: var(--brand-primary-soft);
+  --color-violet-200: var(--brand-primary-soft);
+  --color-violet-500: var(--brand-primary);
+  --color-violet-600: var(--brand-primary);
+  --color-violet-700: var(--brand-primary-hover);
 }
 
 @layer base {
+  :root {
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-readex-pro: var(--font-vazirmatn), sans-serif;
+    --font-noto-naskh: var(--font-vazirmatn), serif;
+  }
+
   html,
   body {
     font-family: var(--font-vazirmatn), sans-serif;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 10rem;
+  }
+
+  body {
+    background: var(--brand-canvas);
+    color: var(--brand-ink);
+  }
+
+  ::selection {
+    background: var(--brand-primary);
+    color: var(--brand-on-primary);
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--brand-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .storefront-card {
+    box-shadow: 0 4px 18px rgb(var(--brand-shadow) / 0.035);
+    transition:
+      border-color 160ms ease,
+      box-shadow 160ms ease,
+      transform 160ms ease;
+  }
+
+  .storefront-card:hover {
+    box-shadow: 0 12px 28px rgb(var(--brand-shadow) / 0.09);
+  }
+
+  .storefront-product-image img {
+    transition: transform 300ms ease;
+  }
+
+  .storefront-product-image:hover img {
+    transform: scale(1.035);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      scroll-behavior: auto !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
   }
 }
 
@@ -43,7 +207,7 @@
   }
 
   body {
-    background: #ffffff !important;
+    background: var(--brand-surface) !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }

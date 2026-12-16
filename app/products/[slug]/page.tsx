@@ -214,6 +214,7 @@ export default async function ProductSsrPage({
             weightGrams: detail.product.weightGrams,
             dimensionsCm: detail.product.dimensionsCm,
             imagePath: seoInput.imagePath,
+            imageKey: detail.product.imageKey,
             specsJson: detail.product.specsJson || {},
           }}
           variants={detail.variants.map((v) => ({

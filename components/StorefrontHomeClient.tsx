@@ -45,6 +45,11 @@ import {
 import type { FoundationSnapshot } from './ChapterOneWorkspace.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import type { LaunchSiteSettingsRecord } from '../lib/launch/trust-and-backup.ts';
+import {
+  isStorefrontCartItem,
+  STOREFRONT_CART_STORAGE_KEY,
+  type StorefrontCartItem,
+} from '../lib/cart/storefront-cart.ts';
 
 import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
 import authShowcaseImg from '../src/assets/images/auth_showcase_tools_camping_1797355205347.jpg';
@@ -91,19 +96,6 @@ const HERO_SLIDES = [
     filterCategorySlug: 'expedition-camping-gear',
   },
 ];
-
-interface CartDrawerItem {
-  variantId: number;
-  productId: number;
-  slug: string;
-  titleFa: string;
-  variantLabel: string;
-  sku: string;
-  imageKey: string;
-  unitPriceToman: number;
-  quantity: number;
-  maxSellable: number;
-}
 
 interface SessionUserInfo {
   uid: string;
@@ -177,7 +169,7 @@ export default function StorefrontHomeClient({
   const [secondsLeft, setSecondsLeft] = useState(16 * 3600 + 24 * 60 + 8);
 
   // Cart Drawer State
-  const [cartItems, setCartItems] = useState<CartDrawerItem[]>([]);
+  const [cartItems, setCartItems] = useState<StorefrontCartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -192,11 +184,11 @@ export default function StorefrontHomeClient({
   useEffect(() => {
     Promise.resolve().then(() => {
       try {
-        const saved = window.localStorage.getItem('fg_storefront_cart_v1');
+        const saved = window.localStorage.getItem(STOREFRONT_CART_STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
           if (Array.isArray(parsed)) {
-            setCartItems(parsed);
+            setCartItems(parsed.filter(isStorefrontCartItem));
           }
         }
       } catch {
@@ -248,7 +240,7 @@ export default function StorefrontHomeClient({
     if (!cartHydratedRef.current) return;
     try {
       window.localStorage.setItem(
-        'fg_storefront_cart_v1',
+        STOREFRONT_CART_STORAGE_KEY,
         JSON.stringify(cartItems)
       );
     } catch {
@@ -263,6 +255,27 @@ export default function StorefrontHomeClient({
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Keep overlays usable by keyboard and prevent the page behind the cart from scrolling.
+  useEffect(() => {
+    if (!cartOpen && !megaMenuOpen && !cityMenuOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    if (cartOpen) document.body.style.overflow = 'hidden';
+
+    const handleOverlayKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setCartOpen(false);
+      setMegaMenuOpen(false);
+      setCityMenuOpen(false);
+    };
+
+    document.addEventListener('keydown', handleOverlayKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleOverlayKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [cartOpen, megaMenuOpen, cityMenuOpen]);
 
   const countdownParts = useMemo(() => {
     const h = Math.floor(secondsLeft / 3600);
@@ -524,7 +537,7 @@ export default function StorefrontHomeClient({
             quantity: Math.min(c.maxSellable, nextQty),
           };
         })
-        .filter((x): x is CartDrawerItem => x !== null)
+        .filter((x): x is StorefrontCartItem => x !== null)
     );
   };
 
@@ -614,11 +627,11 @@ export default function StorefrontHomeClient({
         </div>
 
         {/* 2. Main Search, Cart & Account Header Row */}
-        <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-4 lg:gap-8">
+        <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Brand Logo */}
           <Link
             href="/"
-            className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 whitespace-nowrap shrink-0"
           >
             <span
               className="w-10 h-10 rounded-xl bg-brand-primary text-brand-on-primary flex items-center justify-center shadow-sm"
@@ -648,7 +661,7 @@ export default function StorefrontHomeClient({
               e.preventDefault();
               scrollToCatalog();
             }}
-            className="hidden sm:flex flex-1 max-w-2xl items-center h-11 rounded-xl bg-brand-surface-subtle border border-brand-border focus-within:border-brand-primary focus-within:bg-brand-surface transition-colors overflow-hidden"
+            className="hidden sm:flex flex-1 max-w-2xl items-center h-11 rounded-xl bg-brand-surface-subtle border border-brand-border focus-within:border-brand-primary focus-within:bg-brand-surface focus-within:shadow-[0_0_0_3px_var(--brand-focus-ring)] transition-all overflow-hidden"
           >
             <input
               type="search"
@@ -678,7 +691,7 @@ export default function StorefrontHomeClient({
           </form>
 
           {/* Left Controls: Cart Drawer Button + Auth / Dashboard Entry */}
-          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 lg:gap-5 shrink-0">
             <button
               type="button"
               onClick={() => setCartOpen(true)}
@@ -696,15 +709,17 @@ export default function StorefrontHomeClient({
               </span>
             </button>
 
-            <span className="h-6 w-px bg-brand-border" aria-hidden="true" />
+            <span className="hidden h-6 w-px bg-brand-border sm:block" aria-hidden="true" />
 
             {sessionUser ? (
               <Link
                 href="/dashboard"
-                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-brand-surface-subtle hover:bg-brand-surface-hover border border-brand-border transition-colors whitespace-nowrap"
+                aria-label="رفتن به حساب کاربری"
+                title="حساب کاربری"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-brand-surface-subtle sm:border sm:border-brand-border sm:bg-brand-surface-subtle sm:px-3"
               >
-                <User className="w-4 h-4 text-brand-primary shrink-0" />
-                <div className="text-right leading-tight">
+                <User className="w-5 h-5 shrink-0 text-brand-primary" />
+                <div className="hidden text-right leading-tight sm:block">
                   <div className="text-xs font-bold text-brand-ink truncate max-w-[120px]">
                     {sessionUser.fullNameFa}
                   </div>
@@ -716,10 +731,12 @@ export default function StorefrontHomeClient({
             ) : (
               <Link
                 href="/register"
-                className="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-brand-surface-subtle transition-colors whitespace-nowrap"
+                aria-label="ورود یا ثبت‌نام"
+                title="ورود / ثبت‌نام"
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-brand-surface-subtle sm:px-2.5"
               >
-                <User className="w-5 h-5 text-brand-ink-secondary shrink-0" />
-                <div className="text-right leading-tight">
+                <User className="w-5 h-5 shrink-0 text-brand-ink-secondary" />
+                <div className="hidden text-right leading-tight sm:block">
                   <div className="text-xs sm:text-sm font-bold text-brand-ink">
                     ورود / ثبت‌نام
                   </div>
@@ -740,6 +757,9 @@ export default function StorefrontHomeClient({
                 type="button"
                 onClick={() => setMegaMenuOpen((prev) => !prev)}
                 onMouseEnter={() => setMegaMenuOpen(true)}
+                aria-expanded={megaMenuOpen}
+                aria-haspopup="true"
+                aria-controls="storefront-category-menu"
                 className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
@@ -783,6 +803,7 @@ export default function StorefrontHomeClient({
           {/* Hierarchical Category Mega-Menu */}
           {megaMenuOpen && (
             <div
+              id="storefront-category-menu"
               onMouseLeave={() => setMegaMenuOpen(false)}
               className="absolute inset-x-0 top-full z-40 bg-brand-surface border-b border-brand-border shadow-xl"
             >
@@ -930,7 +951,7 @@ export default function StorefrontHomeClient({
           className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-stretch"
         >
           {/* Main Wide Hero Banner (Right in RTL) */}
-          <div className="lg:col-span-8 relative rounded-2xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[360px] bg-[var(--brand-hero-from)] flex flex-col justify-between p-6 sm:p-8 lg:p-10">
+          <div className="lg:col-span-8 relative rounded-2xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[360px] bg-[var(--brand-hero-from)] flex flex-col justify-between p-6 sm:p-8 lg:p-10 storefront-card">
             <Image
               src={currentHero.image}
               alt={currentHero.title}
@@ -994,7 +1015,7 @@ export default function StorefrontHomeClient({
           {/* 2 Stacked Side Promotional Cards (Left in RTL) */}
           <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
             {/* Promo Card 1: Power Tools */}
-            <div className="relative rounded-2xl overflow-hidden border border-brand-border/60 bg-gradient-to-l from-[var(--brand-promo-warm-from)] to-[var(--brand-promo-warm-to)] p-5 flex items-center justify-between gap-3 min-h-[168px]">
+            <div className="relative min-h-[132px] overflow-hidden rounded-2xl border border-brand-border/60 bg-gradient-to-l from-[var(--brand-promo-warm-from)] to-[var(--brand-promo-warm-to)] p-4 flex items-center justify-between gap-3 storefront-card sm:min-h-[168px] sm:p-5">
               <div className="relative z-10 space-y-2.5 max-w-[165px]">
                 <div className="text-xs font-bold text-brand-ink-secondary">
                   تخفیف ابزارآلات تا
@@ -1011,7 +1032,7 @@ export default function StorefrontHomeClient({
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="relative w-32 h-32 shrink-0 rounded-xl overflow-hidden bg-brand-surface/60">
+              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-brand-surface/60 sm:h-32 sm:w-32">
                 <Image
                   src={drillImg}
                   alt="ابزارآلات برقی و شارژی"
@@ -1023,7 +1044,7 @@ export default function StorefrontHomeClient({
             </div>
 
             {/* Promo Card 2: Camping Gear */}
-            <div className="relative rounded-2xl overflow-hidden border border-brand-border/60 bg-gradient-to-l from-[var(--brand-promo-cool-from)] to-[var(--brand-promo-cool-to)] p-5 flex items-center justify-between gap-3 min-h-[168px]">
+            <div className="relative min-h-[132px] overflow-hidden rounded-2xl border border-brand-border/60 bg-gradient-to-l from-[var(--brand-promo-cool-from)] to-[var(--brand-promo-cool-to)] p-4 flex items-center justify-between gap-3 storefront-card sm:min-h-[168px] sm:p-5">
               <div className="relative z-10 space-y-2.5 max-w-[170px]">
                 <div className="text-sm sm:text-base font-extrabold text-brand-ink leading-snug">
                   تجهیزات کمپینگ با بهترین قیمت
@@ -1037,7 +1058,7 @@ export default function StorefrontHomeClient({
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="relative w-32 h-32 shrink-0 rounded-xl overflow-hidden bg-brand-surface/60">
+              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-brand-surface/60 sm:h-32 sm:w-32">
                 <Image
                   src={stoveImg}
                   alt="تجهیزات کمپینگ و کوهنوردی"
@@ -1060,7 +1081,7 @@ export default function StorefrontHomeClient({
                   key={cat.slug}
                   type="button"
                   onClick={() => selectCategoryFilter(cat.slug)}
-                  className={`group flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-2xl bg-brand-surface border transition-all duration-150 cursor-pointer ${
+                  className={`group storefront-card flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-2xl bg-brand-surface border transition-all duration-150 cursor-pointer ${
                     isSelected
                       ? 'border-brand-primary ring-2 ring-[var(--brand-focus-ring)]'
                       : 'border-brand-border hover:border-brand-primary/60'
@@ -1085,7 +1106,7 @@ export default function StorefrontHomeClient({
             <button
               type="button"
               onClick={() => selectCategoryFilter('ALL')}
-              className={`group flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-2xl bg-brand-surface border transition-all duration-150 cursor-pointer ${
+              className={`group storefront-card flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-2xl bg-brand-surface border transition-all duration-150 cursor-pointer ${
                 selectedCategorySlug === 'ALL' && !onlyOffers
                   ? 'border-brand-primary ring-2 ring-[var(--brand-focus-ring)]'
                   : 'border-brand-border hover:border-brand-primary/60'
@@ -1179,7 +1200,7 @@ export default function StorefrontHomeClient({
                       className="min-w-[205px] max-w-[225px] shrink-0 bg-brand-surface border border-brand-border rounded-2xl p-3.5 flex flex-col justify-between gap-3 hover:-translate-y-0.5 hover:shadow-md transition-all duration-150"
                     >
                       <div className="space-y-2.5">
-                        <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-brand-surface-subtle">
+                        <div className="storefront-product-image relative aspect-square w-full rounded-xl overflow-hidden bg-brand-surface-subtle">
                           {item.discountPercent > 0 && (
                             <span className="absolute top-2 right-2 z-10 px-2 py-0.5 rounded-full bg-brand-primary text-brand-on-primary text-[11px] font-bold tabular-nums">
                               -{item.discountPercent}٪
@@ -1388,7 +1409,7 @@ export default function StorefrontHomeClient({
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
               {filteredProducts.map((item) => {
                 const imgSrc =
                   PRODUCT_IMAGE_MAP[item.product.imageKey] || drillImg;
@@ -1397,10 +1418,10 @@ export default function StorefrontHomeClient({
                 return (
                   <article
                     key={item.product.id}
-                    className="bg-brand-surface border border-brand-border rounded-2xl p-4 flex flex-col justify-between gap-3.5 hover:-translate-y-0.5 hover:shadow-md transition-all duration-150"
+                    className="storefront-card flex flex-col justify-between gap-3 rounded-2xl border border-brand-border bg-brand-surface p-2.5 transition-all duration-150 hover:-translate-y-0.5 sm:gap-3.5 sm:p-3.5"
                   >
                     <div className="space-y-3">
-                      <div className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-brand-surface-subtle">
+                      <div className="storefront-product-image relative aspect-square w-full rounded-xl overflow-hidden bg-brand-surface-subtle">
                         {item.discountPercent > 0 && (
                           <span className="absolute top-2.5 right-2.5 z-10 px-2 py-0.5 rounded-full bg-brand-primary text-brand-on-primary text-[11px] font-bold tabular-nums">
                             -{item.discountPercent}٪
@@ -1429,13 +1450,13 @@ export default function StorefrontHomeClient({
 
                       <Link
                         href={`/products/${item.product.slug}`}
-                        className="block text-sm font-bold text-brand-ink hover:text-brand-primary line-clamp-2 leading-snug transition-colors"
+                        className="block line-clamp-2 text-xs font-bold leading-snug text-brand-ink transition-colors hover:text-brand-primary sm:text-sm"
                       >
                         {item.product.titleFa}
                       </Link>
 
-                      <div className="flex items-center justify-between gap-2 text-[11px] text-brand-ink-muted">
-                        <span className="truncate">
+                      <div className="flex items-center justify-between gap-2 text-[10px] text-brand-ink-muted sm:text-[11px]">
+                        <span className="hidden truncate sm:inline">
                           {item.primaryVariant?.warrantyFa || 'ضمانت اصالت'}
                         </span>
                         <span
@@ -1445,12 +1466,13 @@ export default function StorefrontHomeClient({
                               : 'text-brand-danger'
                           }`}
                         >
-                          {isAvailable ? 'موجود در انبار' : 'ناموجود'}
+                          <span className="sm:hidden">{isAvailable ? 'موجود' : 'ناموجود'}</span>
+                          <span className="hidden sm:inline">{isAvailable ? 'موجود در انبار' : 'ناموجود'}</span>
                         </span>
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-brand-border/70 flex items-center justify-between gap-2">
+                    <div className="flex flex-col items-stretch gap-2 border-t border-brand-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
                       {item.product.isInquireOnly ? (
                         <Link
                           href={`/products/${item.product.slug}`}
@@ -1464,13 +1486,13 @@ export default function StorefrontHomeClient({
                             type="button"
                             disabled={!isAvailable}
                             onClick={() => handleAddToCart(item, true)}
-                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand-primary px-2.5 py-2 text-xs font-bold text-brand-on-primary transition-colors hover:bg-brand-primary-hover disabled:opacity-50 sm:w-auto sm:px-3.5"
                           >
                             <ShoppingCart className="w-3.5 h-3.5" />
                             <span>افزودن</span>
                           </button>
 
-                          <div className="text-left leading-tight">
+                          <div className="text-center leading-tight sm:text-left">
                             {item.originalPriceToman > item.finalPriceToman && (
                               <div className="text-[11px] text-brand-ink-muted line-through tabular-nums">
                                 {formatToman(item.originalPriceToman)}
@@ -1502,7 +1524,7 @@ export default function StorefrontHomeClient({
           role="dialog"
           aria-modal="true"
           aria-label="سبد خرید فروشگاه"
-          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex justify-end bg-[var(--brand-overlay)] backdrop-blur-[2px]"
         >
           <div
             className="flex-1"
@@ -1636,14 +1658,12 @@ export default function StorefrontHomeClient({
                 </div>
 
                 <Link
-                  href={sessionUser ? '/dashboard' : '/register'}
+                  href="/cart"
                   onClick={() => setCartOpen(false)}
                   className="w-full h-12 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary font-bold text-sm flex items-center justify-center gap-2 transition-colors"
                 >
                   <span>
-                    {sessionUser
-                      ? 'ادامه و تکمیل سفارش در داشبورد'
-                      : 'ورود / ثبت‌نام و تکمیل خرید'}
+                    مشاهده سبد خرید و ادامه سفارش
                   </span>
                   <ArrowLeft className="w-4 h-4" />
                 </Link>

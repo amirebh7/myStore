@@ -1,10 +1,5 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
-import {
-  JetBrains_Mono,
-  Readex_Pro,
-  Noto_Naskh_Arabic,
-} from 'next/font/google';
 import './globals.css';
 
 const vazirmatn = localFont({
@@ -45,27 +40,6 @@ const vazirmatn = localFont({
   fallback: ['Tahoma', 'Arial', 'sans-serif'],
 });
 
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
-  variable: '--font-mono',
-  display: 'swap',
-});
-
-const readexPro = Readex_Pro({
-  subsets: ['arabic', 'latin'],
-  weight: ['400', '600', '700'],
-  variable: '--font-readex-pro',
-  display: 'swap',
-});
-
-const notoNaskhArabic = Noto_Naskh_Arabic({
-  subsets: ['arabic'],
-  weight: ['400', '600', '700'],
-  variable: '--font-noto-naskh',
-  display: 'swap',
-});
-
 export const metadata: Metadata = {
   title: 'فولاد و قله | سامانه فروشگاهی ابزارآلات ساختمانی و تجهیزات کمپینگ',
   description:
@@ -93,11 +67,11 @@ export default function RootLayout({
     <html
       lang="fa"
       dir="rtl"
-      className={`${vazirmatn.variable} ${jetbrainsMono.variable} ${readexPro.variable} ${notoNaskhArabic.variable}`}
+      className={vazirmatn.variable}
     >
       <body
         suppressHydrationWarning
-        className="min-h-screen bg-white text-slate-900 antialiased selection:bg-blue-600 selection:text-white"
+        className="min-h-screen antialiased"
         style={{ fontFamily: 'var(--font-vazirmatn), sans-serif' }}
       >
         {children}
