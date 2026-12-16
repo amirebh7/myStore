@@ -7,7 +7,7 @@
   },
   "scripts": {
     "dev": "NODE_OPTIONS='--max-old-space-size=1536' next dev -p 3000 -H 0.0.0.0",
-    "build": "rm -rf .next && tsc --noEmit && NODE_ENV=production NODE_OPTIONS='--max-old-space-size=1536' next build",
+    "build": "rm -rf .next && tsc --noEmit && NODE_ENV=production NODE_OPTIONS='--max-old-space-size=1536' next build && mkdir -p .next/standalone/.next/static .next/standalone/public && cp -a .next/static/. .next/standalone/.next/static/ && cp -a public/. .next/standalone/public/",
     "start": "node .next/standalone/server.js",
     "lint": "eslint .",
     "clean": "next clean"
