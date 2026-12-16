@@ -8,7 +8,7 @@ import {
 } from '../../../../src/db/chapter8-queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 
 /**
@@ -28,15 +28,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req, 'MANAGE_SYSTEM');
     const body = await req.json();
     const action = String(body.action || '');
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
 
     if (action === 'SAVE_PRINT_TEMPLATE') {
       const templateKey =

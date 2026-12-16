@@ -13,6 +13,11 @@ function getBffSigningSecret(): string {
   if (process.env.BFF_SESSION_SECRET && process.env.BFF_SESSION_SECRET.length >= 16) {
     return process.env.BFF_SESSION_SECRET;
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'تنظیم امنیتی BFF_SESSION_SECRET الزامی است و باید حداقل ۱۶ کاراکتر داشته باشد.'
+    );
+  }
   if (!global._bffRuntimeSecret) {
     global._bffRuntimeSecret = crypto.randomBytes(32).toString('hex');
   }

@@ -21,7 +21,7 @@ import {
 import { parseXlsxBufferToSupplierRows } from '../../../../lib/pricing/xlsx-and-api-server.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 
 function getClientIp(req: NextRequest): string {
@@ -30,11 +30,18 @@ function getClientIp(req: NextRequest): string {
   return '127.0.0.1';
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'APPROVE_TELEGRAM_PRICE');
     const snapshot = await getChapterElevenPricingSnapshot();
     return NextResponse.json({ ok: true, pricing: snapshot });
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     return NextResponse.json(
       {
         ok: false,
@@ -63,17 +70,13 @@ export async function POST(req: NextRequest) {
   const ipAddress = getClientIp(req);
 
   try {
+    const { actorUid } = await requireBffStaffActor(req, 'APPROVE_TELEGRAM_PRICE');
     const contentType = req.headers.get('content-type') || '';
 
     // ۱. آپلود واقعی فایل Excel (.xlsx) یا CSV به صورت multipart/form-data
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
       const file = formData.get('file');
-      const { actorUid } = await resolveBffActorUid(
-        req,
-        formData.get('actorUid'),
-        'STAFF-WH2-PRC-03'
-      );
       const titleFa =
         String(formData.get('titleFa') || '').trim() ||
         'آپلود مستقیم فایل لیست قیمت تامین‌کننده';
@@ -135,11 +138,6 @@ export async function POST(req: NextRequest) {
     // ۲. عملیات‌های JSON استاندارد BFF
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-WH2-PRC-03'
-    );
 
     if (action === 'SYNC_CURRENCY_API') {
       const res = await syncCurrencyRatesFromApi({ actorUid, ipAddress });

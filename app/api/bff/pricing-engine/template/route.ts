@@ -1,4 +1,5 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { BffAuthenticationError, requireBffStaffActor } from '../../../../../lib/security/bff-actor.ts';
 import { db } from '../../../../../src/db/index.ts';
 import { productVariants } from '../../../../../src/db/schema.ts';
 import { sanitizeSpreadsheetCell } from '../../../../../lib/reports/excel-exporter.ts';
@@ -14,7 +15,16 @@ function csvCell(value: unknown): string {
  * دانلود نمونه استاندارد فایل CSV لیست قیمت تامین‌کنندگان با SKUهای واقعی فروشگاه
  * (شامل ۱ ردیف عمدی زیر کف سود و ۱ SKU نامنطبق برای تست کامل موتور قیمت‌گذاری)
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  try {
+    await requireBffStaffActor(req, 'APPROVE_TELEGRAM_PRICE');
+  } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json({ ok: false, error: error.message }, { status: error.statusCode });
+    }
+    throw error;
+  }
+
   let rows: Array<{
     sku: string;
     price: number;

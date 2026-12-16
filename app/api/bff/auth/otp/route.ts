@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  getChapterOneFoundationSnapshot,
   requestOtpForPhone,
   revokeBffSession,
   silentRefreshBffSession,
@@ -48,20 +47,25 @@ export async function POST(req: NextRequest) {
         rawPhone: String(body.phone || ''),
         smsProvider: body.smsProvider || 'KAVENEGAR',
         ipAddress,
-        simulateFloodAttack: Boolean(body.simulateFloodAttack),
+        simulateFloodAttack:
+          process.env.NODE_ENV !== 'production' && Boolean(body.simulateFloodAttack),
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      const { codeHash: _omittedHash, ...safeOtpRequest } = result.otpRequest;
+      const {
+        codeHash: _omittedHash,
+        sandboxCodePreview: _omittedPreview,
+        ...safeOtpRequest
+      } = result.otpRequest;
       return NextResponse.json({
         ok: true,
         otpResult: {
           ...result,
           otpRequest: {
             ...safeOtpRequest,
-            codeHash: '[PROTECTED_SHA256_HMAC]',
+            ...(process.env.NODE_ENV !== 'production' && _omittedPreview
+              ? { sandboxCodePreview: _omittedPreview }
+              : {}),
           },
         },
-        data: snapshot,
       });
     }
 
@@ -74,7 +78,6 @@ export async function POST(req: NextRequest) {
       });
 
       const signedToken = signBffSessionToken(verified.session.sessionTokenId);
-      const snapshot = await getChapterOneFoundationSnapshot();
 
       const res = NextResponse.json({
         ok: true,
@@ -86,7 +89,6 @@ export async function POST(req: NextRequest) {
             ? 'HttpOnly; Secure; SameSite=None; Partitioned'
             : 'HttpOnly; SameSite=Lax',
         },
-        data: snapshot,
       });
 
       res.headers.set(
@@ -113,7 +115,6 @@ export async function POST(req: NextRequest) {
 
       const refreshed = await silentRefreshBffSession(verifiedTokenId, ipAddress);
       const signedToken = signBffSessionToken(refreshed.sessionTokenId);
-      const snapshot = await getChapterOneFoundationSnapshot();
 
       const res = NextResponse.json({
         ok: true,
@@ -121,7 +122,6 @@ export async function POST(req: NextRequest) {
           ...refreshed,
           sessionTokenId: maskSessionTokenPreview(refreshed.sessionTokenId),
         },
-        data: snapshot,
       });
       res.headers.set(
         'Set-Cookie',
@@ -137,10 +137,8 @@ export async function POST(req: NextRequest) {
         await revokeBffSession(verifiedTokenId, ipAddress);
       }
 
-      const snapshot = await getChapterOneFoundationSnapshot();
       const res = NextResponse.json({
         ok: true,
-        data: snapshot,
       });
       res.headers.set('Set-Cookie', buildBffClearCookieHeader(isHttps));
       return res;
@@ -151,7 +149,6 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   } catch (error) {
-    const snapshot = await getChapterOneFoundationSnapshot().catch(() => null);
     return NextResponse.json(
       {
         ok: false,
@@ -159,7 +156,6 @@ export async function POST(req: NextRequest) {
           error,
           'خطا در پردازش احراز هویت OTP در لایه BFF.'
         ),
-        data: snapshot,
       },
       { status: 400 }
     );

@@ -10,7 +10,8 @@ import {
 } from '../../../../src/db/chapter9-queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
+  resolveOptionalBffActorUid,
 } from '../../../../lib/security/bff-actor.ts';
 
 /**
@@ -34,11 +35,11 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || '');
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
+    const publicActions = new Set(['SUBMIT_REVIEW', 'VOTE_REVIEW_HELPFUL', 'SUBMIT_QUESTION']);
+    const permissionCode = action === 'CREATE_BLOG_POST' ? 'MANAGE_SEO_BLOG' : 'MODERATE_REVIEWS_RMA';
+    const actorUid = publicActions.has(action)
+      ? (await resolveOptionalBffActorUid(req)).actorUid
+      : (await requireBffStaffActor(req, permissionCode)).actorUid;
 
     if (action === 'SUBMIT_REVIEW') {
       const pros = Array.isArray(body.pros)
@@ -68,13 +69,11 @@ export async function POST(req: NextRequest) {
         ipAddress,
       });
 
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
       });
     }
 
@@ -103,13 +102,11 @@ export async function POST(req: NextRequest) {
 
     if (action === 'VOTE_REVIEW_HELPFUL') {
       const result = await voteReviewHelpful(Number(body.reviewId));
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
       });
     }
 
@@ -121,13 +118,11 @@ export async function POST(req: NextRequest) {
         ipAddress,
       });
 
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
       });
     }
 

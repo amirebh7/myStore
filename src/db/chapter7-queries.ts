@@ -4,6 +4,7 @@ import { db } from './index.ts';
 import {
   apiIrVerifications,
   auditLogs,
+  orders,
   cartSessions,
   inventoryStocks,
   products,
@@ -259,6 +260,21 @@ export async function createRmaRequestByCustomer(params: {
   if (!mobileCheck.valid) {
     throw new Error(mobileCheck.reasonFa);
   }
+  if (!params.userId) {
+    throw new Error('برای ثبت درخواست مرجوعی باید به حساب کاربری متصل به سفارش وارد شوید.');
+  }
+  const orderNumber = normalizePersianDigits(params.orderNumber).trim();
+  if (orderNumber.length < 5 || orderNumber.length > 40) {
+    throw new Error('شماره سفارش نامعتبر است.');
+  }
+  const [ownedOrder] = await db
+    .select()
+    .from(orders)
+    .where(eq(orders.orderNumber, orderNumber))
+    .limit(1);
+  if (!ownedOrder || ownedOrder.userId !== params.userId) {
+    throw new Error('سفارش برای حساب کاربری فعلی یافت نشد.');
+  }
 
   if (!Array.isArray(params.evidenceFiles) || params.evidenceFiles.length < 2) {
     throw new Error(
@@ -272,6 +288,17 @@ export async function createRmaRequestByCustomer(params: {
     .where(eq(productVariants.id, params.variantId));
   if (!variant) {
     throw new Error('تنوع کالای انتخاب‌شده برای مرجوعی یافت نشد.');
+  }
+  const purchasedLine = ownedOrder.itemsSummaryJson?.find((item) => item.sku === variant.sku);
+  if (!purchasedLine) {
+    throw new Error('کالای انتخاب‌شده در سفارش متعلق به این حساب نیست.');
+  }
+  const requestedQuantity = Math.round(Number(params.quantity));
+  if (!Number.isSafeInteger(requestedQuantity) || requestedQuantity < 1 || requestedQuantity > purchasedLine.qty) {
+    throw new Error('تعداد مرجوعی از تعداد کالای ثبت‌شده در سفارش بیشتر است.');
+  }
+  if (params.serialCode && purchasedLine.serialCode && params.serialCode !== purchasedLine.serialCode) {
+    throw new Error('شماره سریال با شماره ثبت‌شده برای کالای این سفارش تطبیق ندارد.');
   }
 
   const [product] = await db
@@ -308,7 +335,7 @@ export async function createRmaRequestByCustomer(params: {
     }
   }
 
-  const qty = Math.max(1, Math.min(10, Math.round(params.quantity || 1)));
+  const qty = requestedQuantity;
   const refundAmountToman = variant.priceToman * qty;
 
   // سیاست هزینه ارسال در مرجوعی (سوال ۲۱ سند): در انصراف از خرید بر عهده مشتری و در ایراد فنی/مغایرت استثنای قانونی اینماد (فروشگاه)
@@ -317,9 +344,13 @@ export async function createRmaRequestByCustomer(params: {
       ? 'CUSTOMER'
       : 'STORE_ENAMAD_EXCEPTION';
 
-  const targetUser = params.userId
-    ? (await db.select().from(users).where(eq(users.id, params.userId)))[0]
-    : (await db.select().from(users).where(eq(users.uid, 'STAFF-SUPER-01')))[0];
+  const [targetUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.id, params.userId));
+  if (!targetUser) {
+    throw new Error('حساب کاربری مالک سفارش یافت نشد.');
+  }
 
   const [created] = await db
     .insert(rmaRequests)
@@ -330,7 +361,7 @@ export async function createRmaRequestByCustomer(params: {
       customerPhone: mobileCheck.normalized,
       productId: product.id,
       variantId: variant.id,
-      warehouseId: params.warehouseId,
+      warehouseId: ownedOrder.warehouseId,
       serialCode: params.serialCode?.trim() || null,
       quantity: qty,
       refundAmountToman,
@@ -475,6 +506,7 @@ export async function issueRmaCodeBySupportAdmin(params: {
  */
 export async function submitRmaTrackingOrSimulate72hExpiry(params: {
   rmaRequestId: number;
+  requestingUserId?: number;
   mode: 'SUBMIT_TRACKING' | 'SIMULATE_72H_EXPIRY';
   returnCarrier?: 'POST' | 'TIPAX' | 'MASHHAD_COURIER';
   returnTrackingCodeRaw?: string;
@@ -488,6 +520,9 @@ export async function submitRmaTrackingOrSimulate72hExpiry(params: {
     .where(eq(rmaRequests.id, params.rmaRequestId));
   if (!existing) {
     throw new Error('پرونده مرجوعی یافت نشد.');
+  }
+  if (params.requestingUserId && existing.userId !== params.requestingUserId) {
+    throw new Error('این پرونده مرجوعی متعلق به حساب کاربری شما نیست.');
   }
 
   if (existing.status !== 'RMA_ISSUED_AWAITING_TRACKING') {

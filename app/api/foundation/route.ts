@@ -6,18 +6,25 @@ import {
 } from '../../../src/db/queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
   sanitizePublicErrorMessage,
 } from '../../../lib/security/bff-actor.ts';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req);
     const snapshot = await getChapterOneFoundationSnapshot();
     return NextResponse.json({
       ok: true,
       data: snapshot,
     });
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     console.error('GET /api/foundation error:', error);
     return NextResponse.json(
       {
@@ -45,19 +52,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req);
     const body = await req.json();
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'CHAPTER1_TESTER'
-    );
 
     if (body.action === 'RESEED') {
+      await requireBffStaffActor(req, 'MANAGE_SYSTEM');
       await seedChapterOneFoundation(actorUid);
     } else if (
       (body.action === 'RESERVE_ONE' || body.action === 'RELEASE_ONE') &&
       typeof body.stockId === 'number'
     ) {
+      await requireBffStaffActor(req, 'MANAGE_SYSTEM');
       await simulateSilentReservation(body.stockId, body.action, actorUid);
     } else {
       return NextResponse.json(

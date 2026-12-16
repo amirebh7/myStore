@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
 import {
@@ -38,7 +38,7 @@ function resolveErrorStatus(message: string): number {
   return 400;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const data = await getChapterEighteenSnapshot();
     return NextResponse.json(
@@ -46,6 +46,12 @@ export async function GET() {
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
@@ -68,14 +74,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req, 'APPROVE_B2B_PARTNER');
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
     const ipAddress = extractClientIp(req);
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
 
     if (action === 'REGISTER_VENDOR') {
       const result = await registerMarketplaceVendor({

@@ -6,7 +6,7 @@ import {
 } from '../../../../src/db/queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 
 export async function POST(req: NextRequest) {
@@ -19,12 +19,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req, 'EDIT_CATALOG');
     const body = await req.json();
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'CATALOG_MANAGER_01'
-    );
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 

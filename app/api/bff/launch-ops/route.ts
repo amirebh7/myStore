@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 import { signBackupDownloadTicket } from '../../../../lib/launch/backup-crypto-server.ts';
 import {
@@ -29,8 +29,9 @@ function resolveErrorStatus(message: string): number {
   return 400;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+await requireBffStaffActor(req, 'MANAGE_SYSTEM');
     const launchOps = await getChapterTenLaunchSnapshot();
     return NextResponse.json(
       {
@@ -43,6 +44,12 @@ export async function GET() {
       }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
@@ -75,21 +82,15 @@ export async function POST(req: NextRequest) {
         payload: body.payload ?? body,
         ipAddress,
       });
-      const launchOps = await getChapterTenLaunchSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result: result.inquiry,
         message: result.messageFa,
-        launchOps,
       });
     }
 
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
+    const { actorUid } = await requireBffStaffActor(req, 'MANAGE_SYSTEM');
 
     if (action === 'RUN_CONCURRENCY_TEST') {
       const result = await runAtomicInventoryConcurrencyTest({

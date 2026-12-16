@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 import {
   generateChapterTwelveExcelReport,
@@ -27,8 +27,9 @@ function resolveErrorStatus(message: string): number {
   return 400;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'SETTLE_RMA_WALLET');
     const accounting = await getChapterTwelveAccountingSnapshot();
     return NextResponse.json(
       {
@@ -41,6 +42,12 @@ export async function GET() {
       }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
@@ -63,14 +70,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req, 'SETTLE_RMA_WALLET');
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
     const ipAddress = extractClientIp(req);
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
 
     if (action === 'SYNC_USD_FX_RATE') {
       const mode =

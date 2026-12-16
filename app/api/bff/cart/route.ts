@@ -7,9 +7,11 @@ import {
   revalidateAndRestoreAbandonedCart,
   triggerBullMq30MinExpirySimulation,
 } from '../../../../src/db/queries.ts';
+import { resolveGuestCartSession } from '../../../../lib/security/guest-cart-session.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
+  resolveOptionalBffActorUid,
 } from '../../../../lib/security/bff-actor.ts';
 
 function getClientIp(req: NextRequest): string {
@@ -37,31 +39,74 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const action = String(body.action || '');
     const ipAddress = getClientIp(req);
-    const { actorUid } = await resolveBffActorUid(
+    const identity = await resolveOptionalBffActorUid(req);
+    const actorUid = identity.actorUid;
+    let includeAdminSnapshot = identity.authSource === 'PREVIEW_CONSOLE';
+    if (identity.authSource !== 'ANONYMOUS' && !includeAdminSnapshot) {
+      try {
+        await requireBffStaffActor(req);
+        includeAdminSnapshot = true;
+      } catch (error) {
+        if (!(error instanceof BffAuthenticationError && error.statusCode === 403)) {
+          throw error;
+        }
+      }
+    }
+    if (action === 'TRIGGER_BULLMQ_EXPIRY' || action === 'REVALIDATE_ABANDONED_CART') {
+      const staffActor = await requireBffStaffActor(req, 'MANAGE_SYSTEM');
+      if (staffActor.actorUid !== actorUid) {
+        throw new BffAuthenticationError('شناسه عامل نشست با عامل عملیات سازگار نیست.', 401);
+      }
+    }
+    const requestedSessionKey = String(body.sessionKey || 'GUEST-CART-1404-001');
+    const adminCartAction = action === 'TRIGGER_BULLMQ_EXPIRY' || action === 'REVALIDATE_ABANDONED_CART';
+    if (
+      adminCartAction &&
+      (requestedSessionKey.length > 120 || !/^[A-Za-z0-9._:-]+$/.test(requestedSessionKey))
+    ) {
+      return NextResponse.json({ ok: false, error: 'شناسه نشست سبد نامعتبر است.' }, { status: 400 });
+    }
+    const guestCartSession = resolveGuestCartSession(
       req,
-      body.actorUid,
-      'GUEST-CHECKOUT-CLIENT'
+      body.sessionKey,
+      identity.authSource === 'PREVIEW_CONSOLE'
     );
-    const sessionKey = String(body.sessionKey || 'GUEST-CART-1404-001');
+    const sessionKey = adminCartAction ? requestedSessionKey : guestCartSession.sessionKey;
+    const send = (payload: unknown) => {
+      const response = NextResponse.json(payload);
+      if (guestCartSession.setCookieHeader) {
+        response.headers.set('Set-Cookie', guestCartSession.setCookieHeader);
+      }
+      return response;
+    };
 
     if (action === 'ADD_OR_UPDATE_ITEM') {
+      const quantityDelta = Number(body.quantityDelta);
+      const variantId = Number(body.variantId);
+      const warehouseId = Number(body.warehouseId || 1);
+      if (
+        !Number.isSafeInteger(variantId) || variantId < 1 ||
+        !Number.isSafeInteger(warehouseId) || warehouseId < 1 ||
+        !Number.isSafeInteger(quantityDelta) || quantityDelta === 0 || Math.abs(quantityDelta) > 20
+      ) {
+        return NextResponse.json({ ok: false, error: 'شناسه کالا، انبار یا تعداد درخواستی نامعتبر است.' }, { status: 400 });
+      }
       const result = await addOrUpdateGuestCartItemWithSilentReservation({
         sessionKey,
-        variantId: Number(body.variantId),
-        warehouseId: Number(body.warehouseId),
-        quantityDelta: Number(body.quantityDelta),
+        variantId,
+        warehouseId,
+        quantityDelta,
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
+      return send({
         ok: true,
         result,
         messageFa:
-          Number(body.quantityDelta) > 0
+          quantityDelta > 0
             ? 'کالا با قفل تراکنشی ۳۰ دقیقه‌ای (SELECT FOR UPDATE) به‌صورت بی‌سروصدا رزرو و در صف BullMQ زمان‌بندی شد.'
             : 'تعداد کالا در سبد کاهش یافت و موجودی متناظر به انبار بازگردانده شد.',
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
@@ -72,16 +117,22 @@ export async function POST(req: NextRequest) {
         otpCodeRaw: String(body.otpCode || ''),
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
+      return send({
         ok: true,
         result,
         messageFa: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
     if (action === 'APPLY_DISCOUNT') {
+      if (body.forceReplace) {
+        const staff = await requireBffStaffActor(req, 'MANAGE_SEO_BLOG');
+        if (staff.actorUid !== actorUid) {
+          throw new BffAuthenticationError('شناسه عامل نشست با عامل عملیات سازگار نیست.', 401);
+        }
+        includeAdminSnapshot = true;
+      }
       const result = await applyDiscountCodeWithMaxWinsRule({
         sessionKey,
         candidateCodeRaw: String(body.discountCode || ''),
@@ -89,12 +140,11 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
+      return send({
         ok: true,
         result,
         messageFa: result.explanationFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
@@ -104,12 +154,11 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
+      return send({
         ok: true,
         result,
         messageFa: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
@@ -119,12 +168,11 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
+      return send({
         ok: true,
         result,
         messageFa: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 

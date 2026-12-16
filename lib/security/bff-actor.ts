@@ -4,6 +4,8 @@ import { adminAuth } from '../../src/lib/firebase-admin.ts';
 import { verifyBffSessionCookieValue } from './rbac-and-storage.ts';
 import { db } from '../../src/db/index.ts';
 import { authSessions, users } from '../../src/db/schema.ts';
+import { evaluateRbacAccess } from './rbac-roles.ts';
+import { hasAdminOrStaffRole } from './session-store.ts';
 
 export class BffAuthenticationError extends Error {
   readonly statusCode: number;
@@ -19,11 +21,11 @@ export class BffAuthenticationError extends Error {
  * تفکیک امن شناسه عامل (Actor UID) در لایه BFF:
  * ۱. اگر هدر Authorization: Bearer ارسال شده باشد، توکن Firebase باید معتبر باشد (در غیر این صورت 401 برمی‌گرداند و هرگز به Admin پیش‌فرض سقوط نمی‌کند).
  * ۲. اگر کوکی نشست BFF ارسال شده باشد، امضای HMAC و وضعیت لغو/انقضای آن بررسی می‌شود و شناسه کاربر نشست ملاک است (امکان جعل body.actorUid وجود ندارد).
- * ۳. در حالت پیش‌نمایش بدون توکن/کوکی، شناسه کنسول آزمایشی RBAC پذیرفته می‌شود و کنترل نقش روی سرور اعمال می‌گردد.
+ * ۳. در production نبود هویت معتبر همیشه 401 است؛ actor ارسالی از body هرگز هویت ایجاد نمی‌کند.
+ * ۴. fallback پیش‌نمایش فقط در development قابل استفاده است.
  */
 export async function resolveBffActorUid(
   req: NextRequest,
-  bodyActorUid?: unknown,
   defaultConsoleUid = 'STAFF-SUPER-01'
 ): Promise<{
   actorUid: string;
@@ -105,10 +107,113 @@ export async function resolveBffActorUid(
     }
   }
 
-  const rawUid = typeof bodyActorUid === 'string' ? bodyActorUid.trim() : '';
+  if (process.env.NODE_ENV !== 'production') {
+    return {
+      actorUid: defaultConsoleUid,
+      authSource: 'PREVIEW_CONSOLE',
+    };
+  }
+
+  throw new BffAuthenticationError(
+    'برای اجرای این عملیات باید وارد حساب کاربری شوید.',
+    401
+  );
+}
+
+export async function resolveOptionalBffActorUid(req: NextRequest): Promise<{
+  actorUid: string;
+  authSource: 'FIREBASE_BEARER' | 'BFF_COOKIE' | 'PREVIEW_CONSOLE' | 'ANONYMOUS';
+}> {
+  const hasCredentials =
+    req.headers.has('authorization') || Boolean(req.cookies.get('fg_bff_session')?.value);
+  if (!hasCredentials) {
+    return { actorUid: 'PUBLIC_GUEST', authSource: 'ANONYMOUS' };
+  }
+  return resolveBffActorUid(req);
+}
+
+export async function requireBffUserActor(req: NextRequest): Promise<{
+  actorUid: string;
+  userId: number | null;
+  phone: string | null;
+  fullNameFa: string | null;
+}> {
+  const identity = await resolveBffActorUid(req);
+  if (identity.authSource === 'PREVIEW_CONSOLE' && process.env.NODE_ENV !== 'production') {
+    const [previewUser] = await db
+      .select({ id: users.id, uid: users.uid, phone: users.phone, fullNameFa: users.fullNameFa })
+      .from(users)
+      .where(eq(users.uid, identity.actorUid))
+      .limit(1);
+    return {
+      actorUid: identity.actorUid,
+      userId: previewUser?.id ?? null,
+      phone: previewUser?.phone ?? null,
+      fullNameFa: previewUser?.fullNameFa ?? null,
+    };
+  }
+
+  const [user] = await db
+    .select({ id: users.id, uid: users.uid, phone: users.phone, fullNameFa: users.fullNameFa })
+    .from(users)
+    .where(eq(users.uid, identity.actorUid))
+    .limit(1);
+  if (!user) {
+    throw new BffAuthenticationError('حساب کاربری معتبری برای این نشست یافت نشد.', 401);
+  }
+  return { actorUid: user.uid, userId: user.id, phone: user.phone, fullNameFa: user.fullNameFa };
+}
+
+export async function requireBffStaffActor(
+  req: NextRequest,
+  permissionCode?: string,
+  targetWarehouseId?: number
+): Promise<{
+  actorUid: string;
+  userId: number | null;
+  roles: string[];
+  allowedWarehouseIds: number[];
+}> {
+  const identity = await resolveBffActorUid(req);
+  if (identity.authSource === 'PREVIEW_CONSOLE' && process.env.NODE_ENV !== 'production') {
+    return {
+      actorUid: identity.actorUid,
+      userId: null,
+      roles: ['SUPER_ADMIN'],
+      allowedWarehouseIds: [],
+    };
+  }
+
+  const [user] = await db
+    .select({ id: users.id, uid: users.uid, roles: users.roles, allowedWarehouseIds: users.allowedWarehouseIds })
+    .from(users)
+    .where(eq(users.uid, identity.actorUid))
+    .limit(1);
+
+  if (!user || !hasAdminOrStaffRole(user.roles)) {
+    throw new BffAuthenticationError(
+      'حساب شما نقش مدیریتی یا عملیاتی لازم را ندارد.',
+      403
+    );
+  }
+
+  if (permissionCode) {
+    const permission = evaluateRbacAccess({
+      userRoles: user.roles,
+      allowedWarehouseIds: user.allowedWarehouseIds || [],
+      permissionCode,
+      targetWarehouseId,
+    });
+    if (!permission.allowed) {
+      throw new BffAuthenticationError(permission.reasonFa, 403);
+    }
+  }
+
   return {
-    actorUid: rawUid || defaultConsoleUid,
-    authSource: 'PREVIEW_CONSOLE',
+    actorUid: user.uid,
+    userId: user.id,
+    roles: user.roles,
+    allowedWarehouseIds: user.allowedWarehouseIds || [],
   };
 }
 

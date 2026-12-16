@@ -7,7 +7,7 @@ import {
 } from '../../../../src/db/queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 
 export async function POST(req: NextRequest) {
@@ -19,6 +19,8 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    const { actorUid } = await requireBffStaffActor(req, 'EDIT_CATALOG');
 
     if (req.headers.get('content-type')?.includes('multipart/form-data')) {
       const form = await req.formData();
@@ -73,7 +75,6 @@ export async function POST(req: NextRequest) {
         storedName = `${fileBaseName}.${mediaCategory === 'TECHNICAL_PDF' ? 'pdf' : 'mp4'}`;
       }
 
-      const { actorUid } = await resolveBffActorUid(req, String(form.get('actorUid') || ''), 'CONTENT_MANAGER_01');
       const ipAddress = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
       const createdAsset = await createDualModeMediaAsset({
         titleFa,

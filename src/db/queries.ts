@@ -2305,10 +2305,13 @@ async function enforceWarehouseRbacGuard(
   fallbackActorUid: string
 ) {
   if (!staffUserId) {
-    return {
-      actorUid: fallbackActorUid,
-      actorRole: 'WAREHOUSE_MANAGER',
-    };
+    if (process.env.NODE_ENV !== 'production' && fallbackActorUid === 'STAFF-SUPER-01') {
+      return {
+        actorUid: fallbackActorUid,
+        actorRole: 'SUPER_ADMIN',
+      };
+    }
+    throw new Error('خطای دسترسی RBAC (403): نشست معتبر اپراتور انبار یافت نشد.');
   }
 
   const [staff] = await db

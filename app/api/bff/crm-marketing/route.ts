@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
+  resolveOptionalBffActorUid,
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
 import {
@@ -35,6 +36,7 @@ function resolveErrorStatus(message: string): number {
 
 export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'MANAGE_SEO_BLOG');
     const customerCode = req.nextUrl.searchParams.get('customerCode');
     if (customerCode && customerCode.trim()) {
       const customerDetail = await getCrmCustomerLazyDetail(customerCode);
@@ -50,6 +52,12 @@ export async function GET(req: NextRequest) {
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
@@ -76,11 +84,10 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
     const ipAddress = extractClientIp(req);
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
+    const actorUid =
+      action === 'SUBMIT_CAMPAIGN_LEAD'
+        ? (await resolveOptionalBffActorUid(req)).actorUid
+        : (await requireBffStaffActor(req, 'MANAGE_SEO_BLOG')).actorUid;
 
     if (action === 'RECALCULATE_RFM') {
       const result = await recalculateAllRfmSegments({
@@ -223,7 +230,6 @@ export async function POST(req: NextRequest) {
         payload: body.lead ?? body,
         ipAddress,
       });
-      const data = await getChapterFifteenSnapshot();
       return NextResponse.json({
         ok: true,
         action,
@@ -232,7 +238,6 @@ export async function POST(req: NextRequest) {
         discountCode: result.discountCode,
         bonusPointsAwarded: result.bonusPointsAwarded,
         message: result.messageFa,
-        data,
       });
     }
 

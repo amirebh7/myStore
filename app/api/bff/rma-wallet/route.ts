@@ -12,7 +12,8 @@ import {
 } from '../../../../src/db/chapter7-queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
+  requireBffUserActor,
 } from '../../../../lib/security/bff-actor.ts';
 
 /**
@@ -36,11 +37,41 @@ export async function POST(req: NextRequest) {
     const action = String(body.action || '');
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
+    const customerActions = [
+      'CREATE_RMA_REQUEST',
+      'SUBMIT_RMA_TRACKING',
+      'SPEND_WALLET_ON_CART',
+      'REQUEST_WALLET_WITHDRAWAL',
+    ];
+    let actorUid: string;
+    let authenticatedUserId: number | null = null;
+    let authenticatedUserPhone: string | null = null;
+    let authenticatedUserName: string | null = null;
+    if (customerActions.includes(action)) {
+      const user = await requireBffUserActor(req);
+      if (action === 'CREATE_RMA_REQUEST' && process.env.NODE_ENV === 'production' && !user.phone) {
+        throw new BffAuthenticationError('شماره تلفن تاییدشده‌ای برای حساب فعلی ثبت نشده است.', 403);
+      }
+      actorUid = user.actorUid;
+      authenticatedUserId = user.userId;
+      authenticatedUserPhone = user.phone;
+      authenticatedUserName = user.fullNameFa;
+    } else {
+      const permissionByAction: Record<string, string> = {
+        ISSUE_RMA_CODE: 'MODERATE_REVIEWS_RMA',
+        SIMULATE_RMA_72H_EXPIRY: 'MANAGE_SYSTEM',
+        INSPECT_RMA_WAREHOUSE: 'WAREHOUSE_STOCK_OP',
+        SETTLE_RMA_REFUND: 'SETTLE_RMA_WALLET',
+        VERIFY_API_IR: 'SETTLE_RMA_WALLET',
+        SETTLE_WALLET_WITHDRAWAL: 'SETTLE_RMA_WALLET',
+        REJECT_WALLET_WITHDRAWAL: 'SETTLE_RMA_WALLET',
+      };
+      const permission = permissionByAction[action];
+      if (!permission) {
+        return NextResponse.json({ ok: false, error: 'عملیات درخواستی فصل ۷ نامعتبر است.' }, { status: 400 });
+      }
+      actorUid = (await requireBffStaffActor(req, permission)).actorUid;
+    }
 
     if (action === 'CREATE_RMA_REQUEST') {
       const reasonRaw = String(body.reasonCode || 'TECHNICAL_DEFECT');
@@ -54,10 +85,10 @@ export async function POST(req: NextRequest) {
               : 'TECHNICAL_DEFECT';
 
       const result = await createRmaRequestByCustomer({
-        orderNumber: String(body.orderNumber || 'ORD-1404-1001'),
-        userId: body.userId ? Number(body.userId) : undefined,
-        customerNameFa: String(body.customerNameFa || 'خریدار فروشگاه'),
-        customerPhoneRaw: String(body.customerPhoneRaw || '09121112233'),
+        orderNumber: String(body.orderNumber || ''),
+        userId: authenticatedUserId ?? undefined,
+        customerNameFa: authenticatedUserName || String(body.customerNameFa || 'خریدار فروشگاه'),
+        customerPhoneRaw: authenticatedUserPhone || String(body.customerPhoneRaw || ''),
         variantId: Number(body.variantId || 1),
         warehouseId: Number(body.warehouseId || 1),
         serialCode: body.serialCode ? String(body.serialCode) : undefined,
@@ -78,13 +109,11 @@ export async function POST(req: NextRequest) {
         ipAddress,
       });
 
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
       });
     }
 
@@ -117,6 +146,7 @@ export async function POST(req: NextRequest) {
 
       const result = await submitRmaTrackingOrSimulate72hExpiry({
         rmaRequestId: Number(body.rmaRequestId),
+        requestingUserId: action === 'SUBMIT_RMA_TRACKING' ? authenticatedUserId ?? undefined : undefined,
         mode:
           action === 'SIMULATE_RMA_72H_EXPIRY'
             ? 'SIMULATE_72H_EXPIRY'
@@ -131,14 +161,11 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
+      if (action === 'SUBMIT_RMA_TRACKING') {
+        return NextResponse.json({ ok: true, action, result, message: result.messageFa });
+      }
       const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
-        ok: true,
-        action,
-        result,
-        message: result.messageFa,
-        snapshot,
-      });
+      return NextResponse.json({ ok: true, action, result, message: result.messageFa, snapshot });
     }
 
     if (action === 'INSPECT_RMA_WAREHOUSE') {
@@ -163,6 +190,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'SETTLE_RMA_REFUND') {
+      await requireBffStaffActor(req, 'SETTLE_RMA_WALLET');
       const result = await settleRmaRefundAndNotify({
         rmaRequestId: Number(body.rmaRequestId),
         apiIrVerificationId: body.apiIrVerificationId
@@ -212,20 +240,13 @@ export async function POST(req: NextRequest) {
 
     if (action === 'SPEND_WALLET_ON_CART') {
       const result = await spendWalletBalanceOnCart({
-        userId: Number(body.userId || 1),
+        userId: authenticatedUserId ?? 0,
         sessionKey: String(body.sessionKey || 'GUEST-CART-1404-001'),
         amountToman: Number(body.amountToman || 0),
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
-        ok: true,
-        action,
-        result,
-        message: result.messageFa,
-        snapshot,
-      });
+      return NextResponse.json({ ok: true, action, result, message: result.messageFa });
     }
 
     if (
@@ -233,6 +254,9 @@ export async function POST(req: NextRequest) {
       action === 'SETTLE_WALLET_WITHDRAWAL' ||
       action === 'REJECT_WALLET_WITHDRAWAL'
     ) {
+      if (action !== 'REQUEST_WALLET_WITHDRAWAL') {
+        await requireBffStaffActor(req, 'SETTLE_RMA_WALLET');
+      }
       const mode =
         action === 'SETTLE_WALLET_WITHDRAWAL'
           ? 'SETTLE_WITHDRAWAL'
@@ -242,7 +266,12 @@ export async function POST(req: NextRequest) {
 
       const result = await requestOrSettleWalletWithdrawal({
         mode,
-        userId: body.userId ? Number(body.userId) : undefined,
+        userId:
+          action === 'REQUEST_WALLET_WITHDRAWAL'
+            ? authenticatedUserId ?? undefined
+            : body.userId
+              ? Number(body.userId)
+              : undefined,
         amountToman: body.amountToman ? Number(body.amountToman) : undefined,
         cardNumberRaw: body.cardNumberRaw
           ? String(body.cardNumberRaw)
@@ -256,14 +285,11 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
+      if (action === 'REQUEST_WALLET_WITHDRAWAL') {
+        return NextResponse.json({ ok: true, action, result, message: result.messageFa });
+      }
       const snapshot = await getChapterOneFoundationSnapshot();
-      return NextResponse.json({
-        ok: true,
-        action,
-        result,
-        message: result.messageFa,
-        snapshot,
-      });
+      return NextResponse.json({ ok: true, action, result, message: result.messageFa, snapshot });
     }
 
     return NextResponse.json(

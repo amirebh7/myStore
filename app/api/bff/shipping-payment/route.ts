@@ -7,9 +7,11 @@ import {
   triggerThreeStageShipmentSms,
   updateShippingLogisticsConfig,
 } from '../../../../src/db/queries.ts';
+import { resolveGuestCartSession } from '../../../../lib/security/guest-cart-session.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
+  resolveOptionalBffActorUid,
 } from '../../../../lib/security/bff-actor.ts';
 
 /**
@@ -32,29 +34,53 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const action = String(body.action || '');
+    const identity = await resolveOptionalBffActorUid(req);
+    const actorUid = identity.actorUid;
+    const publicCartAction = action === 'CALCULATE_SHIPPING' || action === 'INITIATE_SHAPARAK_PAYMENT';
+    const guestCartSession = publicCartAction
+      ? resolveGuestCartSession(req, body.sessionKey, identity.authSource === 'PREVIEW_CONSOLE')
+      : undefined;
+    const sessionKey = guestCartSession?.sessionKey || String(body.sessionKey || 'GUEST-CART-1404-001');
+    const send = (payload: unknown) => {
+      const response = NextResponse.json(payload);
+      if (guestCartSession?.setCookieHeader) {
+        response.headers.set('Set-Cookie', guestCartSession.setCookieHeader);
+      }
+      return response;
+    };
+    const adminAction = ['UPDATE_SHIPPING_CONFIG', 'SIMULATE_SHAPARAK_CALLBACK', 'TRIGGER_SHIPMENT_STAGE_SMS'].includes(action);
+    let includeAdminSnapshot = identity.authSource === 'PREVIEW_CONSOLE';
+    if (adminAction) {
+      const staff = await requireBffStaffActor(req, 'MANAGE_SYSTEM');
+      if (staff.actorUid !== actorUid) {
+        throw new BffAuthenticationError('شناسه عامل نشست با عامل عملیات سازگار نیست.', 401);
+      }
+      includeAdminSnapshot = true;
+    } else if (identity.authSource !== 'ANONYMOUS' && !includeAdminSnapshot) {
+      try {
+        await requireBffStaffActor(req);
+        includeAdminSnapshot = true;
+      } catch (error) {
+        if (!(error instanceof BffAuthenticationError && error.statusCode === 403)) throw error;
+      }
+    }
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
 
     if (action === 'CALCULATE_SHIPPING') {
       const quoteSummary = await calculateShippingQuotesForCart({
-        sessionKey: String(body.sessionKey || 'GUEST-CART-1404-001'),
+        sessionKey,
         destinationCityFa: String(body.destinationCityFa || 'مشهد'),
         customLengthCm: body.customLengthCm ? Number(body.customLengthCm) : undefined,
         customWidthCm: body.customWidthCm ? Number(body.customWidthCm) : undefined,
         customHeightCm: body.customHeightCm ? Number(body.customHeightCm) : undefined,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         quoteSummary,
         message: `محاسبه هوشمند وزن حجمی و تعرفه پست، تیپاکس (+${quoteSummary.marginPercent}٪) و پیک شهری مشهد برای مقصد «${quoteSummary.destinationCityFa}» انجام شد.`,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
@@ -68,19 +94,18 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
     if (action === 'INITIATE_SHAPARAK_PAYMENT') {
       const result = await initiateShaparakGatewayTransaction({
-        sessionKey: String(body.sessionKey || 'GUEST-CART-1404-001'),
+        sessionKey,
         gatewayCode:
           body.gatewayCode === 'SAMAN_SEP'
             ? 'SAMAN_SEP'
@@ -98,13 +123,12 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
@@ -116,13 +140,12 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 
@@ -153,13 +176,12 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      const snapshot = await getChapterOneFoundationSnapshot();
       return NextResponse.json({
         ok: true,
         action,
         result,
         message: result.messageFa,
-        snapshot,
+        ...(includeAdminSnapshot ? { snapshot: await getChapterOneFoundationSnapshot() } : {}),
       });
     }
 

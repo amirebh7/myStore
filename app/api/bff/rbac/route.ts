@@ -6,7 +6,7 @@ import {
 import { evaluateRbacAccess } from '../../../../lib/security/rbac-and-storage.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
 
@@ -20,12 +20,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req, 'MANAGE_SYSTEM');
     const body = await req.json();
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 

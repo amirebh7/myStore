@@ -46,7 +46,7 @@ async function verifyAdminRequest(req: NextRequest): Promise<{
   roles: string[];
 }> {
   const cookieVal = req.cookies.get('fg_bff_session')?.value;
-  if (cookieVal) {
+  if (process.env.NODE_ENV !== 'production' && cookieVal) {
     const tokenId = verifyBffSessionCookieValue(cookieVal);
     if (tokenId) {
       const previewSess = getPreviewSession(tokenId);
@@ -56,7 +56,7 @@ async function verifyAdminRequest(req: NextRequest): Promise<{
     }
   }
 
-  const { actorUid, authSource } = await resolveBffActorUid(req, undefined, '');
+  const { actorUid, authSource } = await resolveBffActorUid(req, '');
   if (!actorUid || authSource === 'PREVIEW_CONSOLE') {
     throw new BffAuthenticationError(
       'برای مدیریت دسته‌بندی‌ها باید با حساب مدیر وارد شوید.',

@@ -9,7 +9,7 @@ import {
 } from '../../../../src/db/queries.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
 
 export async function POST(req: NextRequest) {
@@ -23,14 +23,26 @@ export async function POST(req: NextRequest) {
     }
 
     const body = await req.json();
-    const { actorUid } = await resolveBffActorUid(
+    const action = String(body.action || '');
+    const scopeWarehouseId =
+      action === 'SCAN_INBOUND_SERIAL'
+        ? Number(body.warehouseId)
+        : action === 'INITIATE_TRANSFER'
+          ? Number(body.sourceWarehouseId)
+          : undefined;
+    const authenticatedStaff = await requireBffStaffActor(
       req,
-      body.actorUid,
-      'STAFF-WH1-02'
+      'WAREHOUSE_STOCK_OP',
+      scopeWarehouseId
     );
+    if (action === 'INITIATE_TRANSFER') {
+      await requireBffStaffActor(req, 'WAREHOUSE_STOCK_OP', Number(body.targetWarehouseId));
+    }
+    const actorUid = authenticatedStaff.actorUid;
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
-    const staffUserId = body.staffUserId ? Number(body.staffUserId) : undefined;
+    // Never trust the operator ID sent by the browser; use the verified session actor.
+    const staffUserId = authenticatedStaff.userId ?? undefined;
 
     if (body.action === 'SCAN_INBOUND_SERIAL') {
       const createdSerial = await scanInboundSerialToWarehouse({

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
 import {
@@ -30,14 +30,21 @@ function resolveErrorStatus(message: string): number {
   return 400;
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'APPROVE_B2B_PARTNER');
     const data = await getChapterFourteenSnapshot();
     return NextResponse.json(
       { ok: true, data },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {
+    if (error instanceof BffAuthenticationError) {
+      return NextResponse.json(
+        { ok: false, error: error.message },
+        { status: error.statusCode }
+      );
+    }
     const message =
       error instanceof Error
         ? error.message
@@ -60,14 +67,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { actorUid } = await requireBffStaffActor(req, 'APPROVE_B2B_PARTNER');
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
     const ipAddress = extractClientIp(req);
-    const { actorUid } = await resolveBffActorUid(
-      req,
-      body.actorUid,
-      'STAFF-SUPER-01'
-    );
 
     if (action === 'UPSERT_B2B_PARTNER') {
       const result = await upsertB2bPartner({
