@@ -105,42 +105,54 @@ const PRODUCT_IMAGE_MAP: Record<string, string> = {
 
 const WORKSPACE_NAV_GROUPS = [
   {
-    title: 'فروش و کاتالوگ',
+    title: 'فروشگاه و محصولات',
     links: [
-      ['storefront', 'ویترین و نمای کلی'],
-      ['chapter-3-hub', 'کاتالوگ و مشخصات محصول'],
-      ['chapter-4-hub', 'انبار و بارکد'],
-      ['chapter-5-hub', 'سبد خرید و سفارش'],
-      ['chapter-6-hub', 'ارسال و پرداخت'],
-      ['chapter-7-hub', 'مرجوعی و کیف پول'],
+      ['storefront', 'نمای کلی فروشگاه'],
+      ['chapter-3-hub', 'محصولات و کاتالوگ'],
       ['chapter-8-hub', 'سفارش‌ها و گزارش‌ها'],
       ['chapter-9-hub', 'محتوا و سئو'],
     ],
   },
   {
-    title: 'مدیریت و رشد کسب‌وکار',
+    title: 'سفارش، ارسال و انبار',
+    links: [
+      ['chapter-5-hub', 'سبد خرید و سفارش'],
+      ['chapter-6-hub', 'ارسال و پرداخت'],
+      ['chapter-7-hub', 'مرجوعی و کیف پول'],
+      ['chapter-4-hub', 'موجودی و انبار'],
+    ],
+  },
+  {
+    title: 'مدیریت و رشد',
     links: [
       ['chapter-2-hub', 'کاربران و دسترسی‌ها'],
       ['launch-ops', 'راه‌اندازی و پشتیبان‌گیری'],
-      ['currency-pricing-hub', 'قیمت‌گذاری ارزی'],
+      ['currency-pricing-hub', 'قیمت‌گذاری'],
       ['accounting-hub', 'حسابداری'],
-      ['marketplace-hub', 'مارکت‌پلیس‌ها'],
-      ['b2b-bnpl-hub', 'فروش سازمانی و اعتباری'],
+      ['marketplace-hub', 'فروش در بازارگاه‌ها'],
+      ['b2b-bnpl-hub', 'فروش سازمانی'],
       ['crm-marketing-hub', 'مشتریان و بازاریابی'],
-      ['competitor-repricing-hub', 'پایش و بازقیمت‌گذاری'],
+      ['competitor-repricing-hub', 'پایش قیمت رقبا'],
       ['tax-shipping-hub', 'مالیات و ارسال'],
       ['ecosystem-hub', 'فروشندگان و همکاری در فروش'],
     ],
   },
   {
-    title: 'ابزارهای فنی',
+    title: 'ابزارهای پیشرفته',
     links: [
-      ['zod-lab', 'آزمایش اعتبارسنجی اطلاعات'],
-      ['schema-inspector', 'ساختار و گزارش سامانه'],
+      ['zod-lab', 'بررسی اعتبار اطلاعات'],
+      ['schema-inspector', 'ساختار سامانه'],
       ['roadmap', 'نقشهٔ راه'],
     ],
   },
 ] as const;
+
+const WORKSPACE_NAV_LINKS: ReadonlyArray<readonly [string, string]> = [
+  ...WORKSPACE_NAV_GROUPS[0].links,
+  ...WORKSPACE_NAV_GROUPS[1].links,
+  ...WORKSPACE_NAV_GROUPS[2].links,
+  ...WORKSPACE_NAV_GROUPS[3].links,
+] as ReadonlyArray<readonly [string, string]>;
 
 export interface FoundationSnapshot {
   vendors: Array<{
@@ -816,6 +828,7 @@ export default function ChapterOneWorkspace({
     }
   }, []);
   const [loadingDb, setLoadingDb] = useState(false);
+  const [activeWorkspaceSection, setActiveWorkspaceSection] = useState('overview');
   const [actionMessage, setActionMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -2314,34 +2327,52 @@ export default function ChapterOneWorkspace({
       {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 */}
       <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 px-3 sm:px-6 lg:px-12 py-3 bg-white/95 backdrop-blur border-b border-slate-200">
         {/* Zone 1: Single text element wordmark */}
-        <a
-          href="#storefront"
+        <button
+          type="button"
+          onClick={() => setActiveWorkspaceSection('overview')}
           className="text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
         >
           فولاد و قله
-        </a>
+        </button>
 
         {/* Responsive, grouped navigation for every operational area */}
         <details className="relative order-3 w-full md:order-2 md:w-auto">
           <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 shadow-sm hover:border-brand-primary hover:text-brand-primary [&::-webkit-details-marker]:hidden">
             <Layers className="h-4 w-4" aria-hidden="true" />
-            <span>رفتن به بخش</span>
+            <span>{activeWorkspaceSection === 'overview' ? 'نمای کلی مدیریت' : (WORKSPACE_NAV_LINKS.find(([id]) => id === activeWorkspaceSection)?.[1] || 'رفتن به بخش')}</span>
             <span aria-hidden="true" className="text-xs">⌄</span>
           </summary>
           <nav aria-label="ناوبری پنل مدیریت" className="absolute right-0 top-[calc(100%+0.5rem)] z-50 grid max-h-[min(70vh,36rem)] w-[min(94vw,48rem)] grid-cols-1 gap-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:grid-cols-2">
+            <button
+              type="button"
+              aria-current={activeWorkspaceSection === 'overview' ? 'page' : undefined}
+              onClick={() => {
+                setActiveWorkspaceSection('overview');
+                document.querySelector('main[data-workspace-main]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                document.querySelector('header details')?.removeAttribute('open');
+              }}
+              className={`rounded-lg px-3 py-2 text-right text-sm font-bold focus-visible:outline-2 focus-visible:outline-brand-primary ${activeWorkspaceSection === 'overview' ? 'bg-brand-primary-soft text-brand-primary' : 'text-slate-700 hover:bg-brand-primary-soft hover:text-brand-primary'}`}
+            >
+              نمای کلی داشبورد
+            </button>
             {WORKSPACE_NAV_GROUPS.map((group) => (
               <section key={group.title} className="space-y-2">
                 <h2 className="border-b border-slate-100 pb-2 text-xs font-extrabold text-slate-500">{group.title}</h2>
                 <div className="grid grid-cols-1 gap-1">
                   {group.links.map(([id, label]) => (
-                    <a
+                    <button
                       key={id}
-                      href={`#${id}`}
-                      onClick={(event) => event.currentTarget.closest('details')?.removeAttribute('open')}
-                      className="rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-brand-primary-soft hover:text-brand-primary focus-visible:outline-2 focus-visible:outline-brand-primary"
+                      type="button"
+                      aria-current={activeWorkspaceSection === id ? 'page' : undefined}
+                      onClick={() => {
+                        setActiveWorkspaceSection(id);
+                        document.querySelector('main[data-workspace-main]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        document.querySelector('header details')?.removeAttribute('open');
+                      }}
+                      className={`w-full rounded-lg px-3 py-2 text-right text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-brand-primary ${activeWorkspaceSection === id ? 'bg-brand-primary-soft text-brand-primary' : 'text-slate-700 hover:bg-brand-primary-soft hover:text-brand-primary'}`}
                     >
                       {label}
-                    </a>
+                    </button>
                   ))}
                 </div>
               </section>
@@ -2397,24 +2428,52 @@ export default function ChapterOneWorkspace({
         </div>
       )}
 
-      <main className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 lg:px-12 py-5 sm:py-8 space-y-12 sm:space-y-16">
-        <section aria-labelledby="workspace-title" className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="space-y-1">
-              <p className="text-xs font-bold text-brand-primary">مرکز مدیریت فروشگاه</p>
-              <h1 id="workspace-title" className="text-xl sm:text-2xl font-extrabold text-slate-900">کنسول عملیات و محتوا</h1>
-              <p className="max-w-2xl text-sm leading-6 text-slate-600">از «رفتن به بخش» یک حوزه را انتخاب کنید؛ ابزارهای کاتالوگ، سفارش، انبار، محتوا و تنظیمات در گروه‌های مشخص قرار گرفته‌اند.</p>
+      <main data-workspace-main onClick={(event) => { const anchor = (event.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]'); if (!anchor) return; const id = anchor.getAttribute('href')?.slice(1); if (!id) return; const direct = WORKSPACE_NAV_LINKS.find(([sectionId]) => sectionId === id); if (!direct) return; event.preventDefault(); setActiveWorkspaceSection(id); window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0); }} className="flex-1 max-w-[1360px] w-full mx-auto px-3 sm:px-6 lg:px-12 py-5 sm:py-8 space-y-8">
+        {activeWorkspaceSection === 'overview' ? (
+          <section aria-labelledby="workspace-title" className="space-y-6">
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-7 shadow-sm">
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+                <div className="max-w-2xl space-y-2">
+                  <p className="text-xs font-bold text-brand-primary">مرکز مدیریت فروشگاه</p>
+                  <h1 id="workspace-title" className="text-2xl sm:text-3xl font-extrabold text-slate-900">از کجا شروع کنیم؟</h1>
+                  <p className="text-sm leading-7 text-slate-600">یک کار را انتخاب کنید تا فقط ابزارهای همان بخش نمایش داده شوند. برای دسترسی به همهٔ بخش‌ها از منوی «رفتن به بخش» استفاده کنید.</p>
+                </div>
+                <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:min-w-[22rem]">
+                  <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.products.length}</p><p className="text-[11px] text-slate-500">محصول</p></div>
+                  <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.orders.length}</p><p className="text-[11px] text-slate-500">سفارش</p></div>
+                  <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.categories.length}</p><p className="text-[11px] text-slate-500">دسته</p></div>
+                </div>
+              </div>
             </div>
-            <div className="grid w-full grid-cols-3 gap-2 sm:w-auto sm:min-w-[22rem]">
-              <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.products.length}</p><p className="text-[11px] text-slate-500">محصول</p></div>
-              <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.orders.length}</p><p className="text-[11px] text-slate-500">سفارش</p></div>
-              <div className="rounded-xl bg-slate-50 p-3 text-center"><p className="text-lg font-extrabold tabular-nums">{snapshot.categories.length}</p><p className="text-[11px] text-slate-500">دسته</p></div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {[
+                ['chapter-3-hub', 'محصولات و کاتالوگ', 'افزودن و بررسی محصولات، قیمت و مشخصات', 'مدیریت کالا'],
+                ['chapter-8-hub', 'سفارش‌ها و گزارش‌ها', 'پیگیری سفارش‌ها، گزارش‌گیری و چاپ', 'مدیریت سفارش'],
+                ['chapter-4-hub', 'موجودی و انبار', 'کنترل موجودی، بارکد و جابه‌جایی کالا', 'مدیریت انبار'],
+                ['chapter-9-hub', 'محتوا و سئو', 'مدیریت محتوای فروشگاه و بهینه‌سازی جست‌وجو', 'مدیریت محتوا'],
+                ['chapter-6-hub', 'ارسال و پرداخت', 'تنظیم فرایند تحویل و پرداخت سفارش', 'تنظیم ارسال'],
+                ['accounting-hub', 'قیمت‌گذاری و حسابداری', 'مدیریت قیمت‌ها، هزینه‌ها و امور مالی', 'رفتن به امور مالی'],
+              ].map(([id, title, description, action]) => (
+                <button key={id} type="button" onClick={() => { setActiveWorkspaceSection(id); document.querySelector('main[data-workspace-main]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="group rounded-2xl border border-slate-200 bg-white p-5 text-right shadow-sm transition hover:-translate-y-0.5 hover:border-brand-primary hover:shadow-md focus-visible:outline-2 focus-visible:outline-brand-primary">
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="space-y-1.5">
+                      <span className="block text-base font-extrabold text-slate-900">{title}</span>
+                      <span className="block text-sm leading-6 text-slate-600">{description}</span>
+                    </span>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-primary-soft text-brand-primary" aria-hidden="true"><ArrowLeft className="h-4 w-4" /></span>
+                  </span>
+                  <span className="mt-5 block text-xs font-bold text-brand-primary">{action}</span>
+                </button>
+              ))}
             </div>
-          </div>
-        </section>
+            <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-600">
+              مدیریت دسته‌بندی‌ها در بخش جداگانهٔ بالای صفحه قرار دارد؛ از دکمهٔ «دسته‌بندی‌ها» برای ویرایش شاخه‌ها استفاده کنید.
+            </div>
+          </section>
+        ) : null}
 
         {/* SECTION 1: Storefront Foundation, Split Hero & Chapter 3 Matrix Catalog */}
-        <section id="storefront" className="space-y-10">
+        <section id="storefront" hidden={activeWorkspaceSection !== 'storefront'} className="space-y-10">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
             {/* Hero Text Column */}
             <div className="lg:col-span-7 flex flex-col justify-between p-8 lg:p-10 bg-slate-900 text-white rounded-2xl">
@@ -2976,44 +3035,44 @@ export default function ChapterOneWorkspace({
         </section>
 
         {/* CHAPTER 18 HUB: Multi-Vendor Marketplace, Category Commissions, Vendor Ledger Payouts, Affiliate Program & Mobile Readiness */}
-        <div id="ecosystem-hub" className="scroll-mt-24">
+        <div id="ecosystem-hub" hidden={activeWorkspaceSection !== 'ecosystem-hub'} className="scroll-mt-24">
           <ChapterEighteenEcosystemHub initialData={initialEcosystem} />
         </div>
 
         {/* CHAPTER 17 HUB: Tax, Official Legal/Natural Invoices, Moadian 22-Char TaxID & Post/Tipax/Postex Batch A5 Labels */}
-        <div id="tax-shipping-hub" className="scroll-mt-24">
+        <div id="tax-shipping-hub" hidden={activeWorkspaceSection !== 'tax-shipping-hub'} className="scroll-mt-24">
           <ChapterSeventeenTaxShippingHub initialData={initialTaxShipping} />
         </div>
 
         {/* CHAPTER 16 HUB: Competitor Price Monitoring (Torob, Emalls, Approved Custom Sites), CSV Feed & Floor-Locked Repricing */}
-        <div id="competitor-repricing-hub" className="scroll-mt-24">
+        <div id="competitor-repricing-hub" hidden={activeWorkspaceSection !== 'competitor-repricing-hub'} className="scroll-mt-24">
           <ChapterSixteenRepricingHub initialData={initialCompetitorRepricing} />
         </div>
 
         {/* CHAPTER 15 HUB: RFM Segmentation, Loyalty Club, SMS Automation (2h Cart/Birthday/Churn), Back-in-Stock, Complements, Lazy Mini-CRM & Campaign Builder */}
-        <div id="crm-marketing-hub" className="scroll-mt-24">
+        <div id="crm-marketing-hub" hidden={activeWorkspaceSection !== 'crm-marketing-hub'} className="scroll-mt-24">
           <ChapterFifteenCrmMarketingHub initialData={initialCrmMarketing} />
         </div>
 
         {/* CHAPTER 14 HUB: B2B Wholesale Partners, Tiered Pricing, Proforma Invoices, Dynamic Bundles (Atomic Deduction) & BNPL / Credit Line */}
-        <div id="b2b-bnpl-hub" className="scroll-mt-24">
+        <div id="b2b-bnpl-hub" hidden={activeWorkspaceSection !== 'b2b-bnpl-hub'} className="scroll-mt-24">
           <ChapterFourteenB2bBundleBnplHub initialData={initialB2bBnpl} />
         </div>
 
         {/* CHAPTER 13 HUB: Two-Way Digikala & Basalam Marketplace Sync, Channel Pricing, Safety Buffer Stock & Settlement Reconciliation */}
-        <div id="marketplace-hub" className="scroll-mt-24">
+        <div id="marketplace-hub" hidden={activeWorkspaceSection !== 'marketplace-hub'} className="scroll-mt-24">
           <ChapterThirteenMarketplaceHub
             initialMarketplace={initialMarketplace}
           />
         </div>
 
         {/* CHAPTER 12 HUB: Full Internal Accounting, Optional Dual-Mode USD Pricing, Hybrid COGS, 3-Tier Overhead & RTL Excel Exports */}
-        <div id="accounting-hub" className="scroll-mt-24">
+        <div id="accounting-hub" hidden={activeWorkspaceSection !== 'accounting-hub'} className="scroll-mt-24">
           <ChapterTwelveAccountingHub initialAccounting={initialAccounting} />
         </div>
 
         {/* CHAPTER 11 HUB: Currency Pricing Engine, Telegram Excel/CSV Bot, Human-in-the-Loop Drafts & Floor-Margin Lock */}
-        <div id="currency-pricing-hub" className="scroll-mt-24">
+        <div id="currency-pricing-hub" hidden={activeWorkspaceSection !== 'currency-pricing-hub'} className="scroll-mt-24">
           <ChapterElevenPricingHub
             initialPricing={initialPricing}
             staffOptions={chapterElevenStaffOptions}
@@ -3024,7 +3083,7 @@ export default function ChapterOneWorkspace({
         </div>
 
         {/* CHAPTER 10 HUB: Atomic Concurrency Test, AES-256-GCM Encrypted Backups, Enamad/Samandehi Trust Seals & SSR Legal Pages */}
-        <div id="launch-ops" className="scroll-mt-24">
+        <div id="launch-ops" hidden={activeWorkspaceSection !== 'launch-ops'} className="scroll-mt-24">
           <ChapterTenLaunchOpsHub
             variantOptions={chapterTenVariantOptions}
             initialLaunchOps={launchOps}
@@ -3034,7 +3093,7 @@ export default function ChapterOneWorkspace({
         </div>
 
         {/* CHAPTER 9 HUB: Mobile-First Storefront, Multi-Criteria Reviews & Q&A, SEO Blog, JSON-LD & Torob/Emalls Feeds */}
-        <div id="storefront-seo-hub" className="scroll-mt-24">
+        <div id="storefront-seo-hub" hidden={activeWorkspaceSection !== 'chapter-9-hub'} className="scroll-mt-24">
           <ChapterNineStorefrontSeoHub
             snapshot={snapshot}
             onSnapshotUpdate={setSnapshot}
@@ -3043,39 +3102,47 @@ export default function ChapterOneWorkspace({
         </div>
 
         {/* CHAPTER 8 HUB: Persian Admin Panel, Jalali Range Calendar, Batch A5/A4 Print Designer & Excel/PDF Reports */}
+        <div data-workspace-section="chapter-8-hub" hidden={activeWorkspaceSection !== 'chapter-8-hub'} className="scroll-mt-24">
         <ChapterEightAdminPanelHub
           snapshot={snapshot}
           onSnapshotUpdate={setSnapshot}
           onActionMessage={setActionMessage}
           onTriggerPrintJob={handleTriggerPrintJob}
         />
+        </div>
 
         {/* CHAPTER 7 HUB: 5-Stage RMA Workflow, Internal Wallet Ledger & Just-in-Time api.ir KYC */}
+        <div data-workspace-section="chapter-7-hub" hidden={activeWorkspaceSection !== 'chapter-7-hub'} className="scroll-mt-24">
         <ChapterSevenRmaWalletHub
           snapshot={snapshot}
           onSnapshotUpdate={setSnapshot}
           onActionMessage={setActionMessage}
         />
+        </div>
 
         {/* CHAPTER 6 HUB: Smart Shipping Calculator (Post/Tipax + Margin%), Mashhad City Courier, Shaparak Payment Adapter & 3-Stage SMS */}
+        <div data-workspace-section="chapter-6-hub" hidden={activeWorkspaceSection !== 'chapter-6-hub'} className="scroll-mt-24">
         <ChapterSixLogisticsPaymentHub
           snapshot={snapshot}
           onSnapshotUpdate={setSnapshot}
           onActionMessage={setActionMessage}
         />
+        </div>
 
         {/* CHAPTER 5 HUB: Guest Cart, 30-Minute Silent Reservation Lock, OTP Cart Merge, Conditional Discount Engine & BullMQ Delayed Queue */}
+        <div data-workspace-section="chapter-5-hub" hidden={activeWorkspaceSection !== 'chapter-5-hub'} className="scroll-mt-24">
         <ChapterFiveCartHub
           snapshot={snapshot}
           onSnapshotUpdate={setSnapshot}
           onActionMessage={setActionMessage}
         />
+        </div>
 
         {/* SECTION 2 (NEW): CHAPTER 4 MULTI-WAREHOUSE, BARCODE SERIAL & WARRANTY CARD OPERATIONS CENTER */}
         <section
           id="chapter-4-hub"
           className="pt-12 border-t border-slate-200 space-y-8"
-        >
+         hidden={activeWorkspaceSection !== 'chapter-4-hub'}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="text-xs text-slate-500">
@@ -4004,7 +4071,7 @@ export default function ChapterOneWorkspace({
         <section
           id="chapter-3-hub"
           className="pt-12 border-t border-slate-200 space-y-8"
-        >
+         hidden={activeWorkspaceSection !== 'chapter-3-hub'}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="text-xs text-slate-500">
@@ -4712,7 +4779,7 @@ export default function ChapterOneWorkspace({
         <section
           id="chapter-2-hub"
           className="pt-12 border-t border-slate-200 space-y-8"
-        >
+         hidden={activeWorkspaceSection !== 'chapter-2-hub'}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="text-xs text-slate-500">
@@ -5429,7 +5496,7 @@ export default function ChapterOneWorkspace({
         <section
           id="zod-lab"
           className="pt-12 border-t border-slate-200 space-y-8"
-        >
+         hidden={activeWorkspaceSection !== 'zod-lab'}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="text-xs text-slate-500">
@@ -5714,7 +5781,7 @@ export default function ChapterOneWorkspace({
         <section
           id="schema-inspector"
           className="pt-12 border-t border-slate-200 space-y-8"
-        >
+         hidden={activeWorkspaceSection !== 'schema-inspector'}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="text-xs text-slate-500">
@@ -6094,7 +6161,7 @@ export default function ChapterOneWorkspace({
         <section
           id="roadmap"
           className="pt-12 border-t border-slate-200 space-y-8"
-        >
+         hidden={activeWorkspaceSection !== 'roadmap'}>
           <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
             <div className="space-y-2">
               <div className="text-xs text-slate-500">

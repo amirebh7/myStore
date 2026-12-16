@@ -135,7 +135,7 @@ export default function RoleDashboardShell({
 
   // Admin Portal Tabs & Category Manager State
   const [adminTab, setAdminTab] = useState<'categories' | 'operations'>(
-    'categories'
+    'operations'
   );
   const [categories, setCategories] =
     useState<HierarchicalCategory[]>(initialCategories);
@@ -661,25 +661,12 @@ export default function RoleDashboardShell({
               <span className="text-brand-border-strong" aria-hidden="true">
                 |
               </span>
-              <span className="min-w-0 truncate text-xs sm:text-sm font-bold text-brand-primary" title={`پنل مدیریت و عملیات (${user.fullNameFa})`}>
-                پنل مدیریت و عملیات ({user.fullNameFa})
+              <span className="min-w-0 truncate text-xs sm:text-sm font-bold text-brand-primary" title={`مدیریت فروشگاه، ${user.fullNameFa}`}>
+                مدیریت فروشگاه
               </span>
             </div>
 
             <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAdminTab('categories')}
-                aria-pressed={adminTab === 'categories'}
-                className={`inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  adminTab === 'categories'
-                    ? 'bg-brand-primary text-brand-on-primary'
-                    : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
-                }`}
-              >
-                <FolderTree className="w-4 h-4" />
-                <span>مدیریت دسته‌بندی‌ها</span>
-              </button>
               <button
                 type="button"
                 onClick={() => setAdminTab('operations')}
@@ -691,7 +678,20 @@ export default function RoleDashboardShell({
                 }`}
               >
                 <LayoutDashboard className="w-4 h-4" />
-                <span>همهٔ ابزارهای مدیریت</span>
+                <span>نمای کلی و ابزارها</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdminTab('categories')}
+                aria-pressed={adminTab === 'categories'}
+                className={`inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  adminTab === 'categories'
+                    ? 'bg-brand-primary text-brand-on-primary'
+                    : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
+                }`}
+              >
+                <FolderTree className="w-4 h-4" />
+                <span>دسته‌بندی‌ها</span>
               </button>
               <Link
                 href="/"
@@ -713,15 +713,23 @@ export default function RoleDashboardShell({
         </header>
 
         {adminTab === 'categories' ? (
-          <main className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+          <main className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+            <div className="flex flex-col gap-2 rounded-2xl border border-brand-border bg-brand-surface p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
+              <div>
+                <p className="text-xs font-bold text-brand-primary">کاتالوگ فروشگاه</p>
+                <h1 className="mt-1 text-xl font-extrabold text-brand-ink">مدیریت دسته‌بندی‌ها</h1>
+                <p className="mt-2 max-w-2xl text-sm leading-6 text-brand-ink-muted">دسته‌های اصلی و زیرشاخه‌ها را جست‌وجو، ایجاد یا ویرایش کنید. برای سایر کارهای مدیریتی، به «نمای کلی و ابزارها» برگردید.</p>
+              </div>
+              <span className="rounded-full bg-brand-primary-soft px-3 py-1.5 text-xs font-bold text-brand-primary">{parentCategories.length} دستهٔ اصلی · {categories.length - parentCategories.length} زیرشاخه</span>
+            </div>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Create Category / Subcategory Form */}
               <section id="category-editor" className="scroll-mt-28 lg:col-span-5 bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-6 space-y-5">
                 <div className="space-y-1">
                   <p className="text-xs font-bold text-brand-primary">مدیریت کاتالوگ</p>
-                  <h1 className="text-lg font-extrabold text-brand-ink">
+                  <h2 className="text-lg font-extrabold text-brand-ink">
                     {catEditingSlug ? 'ویرایش دسته‌بندی' : 'افزودن دسته‌بندی'}
-                  </h1>
+                  </h2>
                   <p className="text-xs text-brand-ink-muted leading-6">
                     دسته‌های اصلی و زیرشاخه‌ها را از همین‌جا بسازید یا ویرایش کنید. تغییرات پس از ذخیره در ساختار دسته‌بندی فروشگاه اعمال می‌شوند.
                   </p>
