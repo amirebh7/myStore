@@ -3,37 +3,50 @@ import * as dotenv from 'dotenv';
 
 dotenv.config();
 
+const databaseUrl = process.env.DATABASE_URL?.trim();
 const sqlHost = process.env.SQL_HOST;
+const sqlPort = Number(process.env.SQL_PORT || 5432);
 const sqlDbName = process.env.SQL_DB_NAME;
-const user = process.env.SQL_ADMIN_USER;
-const password = process.env.SQL_ADMIN_PASSWORD;
+const user = process.env.SQL_ADMIN_USER || process.env.SQL_USER;
+const password = process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD;
 
-if (!sqlHost) {
-  throw new Error('SQL_HOST must be set in environment variables.');
-}
-if (!sqlDbName) {
-  throw new Error('SQL_DB_NAME must be set in environment variables.');
-}
-if (!user) {
-  throw new Error('SQL_ADMIN_USER must be set in environment variables.');
-}
-if (!password) {
-  throw new Error('SQL_ADMIN_PASSWORD must be set in environment variables.');
+if (!databaseUrl) {
+  if (!sqlHost) {
+    throw new Error('SQL_HOST or DATABASE_URL must be set in environment variables.');
+  }
+  if (!sqlDbName) {
+    throw new Error('SQL_DB_NAME or DATABASE_URL must be set in environment variables.');
+  }
+  if (!user) {
+    throw new Error('SQL_ADMIN_USER / SQL_USER or DATABASE_URL must be set in environment variables.');
+  }
+  if (!password) {
+    throw new Error('SQL_ADMIN_PASSWORD / SQL_PASSWORD or DATABASE_URL must be set in environment variables.');
+  }
 }
 
-console.log(`Using user: ${user} to connect to database.`);
+console.log(
+  databaseUrl
+    ? 'Using DATABASE_URL to connect to database.'
+    : `Using user: ${user} on port ${sqlPort} to connect to database.`
+);
 
 export default defineConfig({
   schema: './src/db/schema.ts',
   out: './drizzle',
   dialect: 'postgresql',
   schemaFilter: ['public'],
-  dbCredentials: {
-    host: sqlHost,
-    user: user,
-    password: password,
-    database: sqlDbName,
-    ssl: false,
-  },
+  dbCredentials: databaseUrl
+    ? {
+        url: databaseUrl,
+      }
+    : {
+        host: sqlHost!,
+        port: sqlPort,
+        user: user!,
+        password: password!,
+        database: sqlDbName!,
+        ssl: process.env.SQL_SSL === 'true' ? 'require' : false,
+      },
   verbose: true,
 });
