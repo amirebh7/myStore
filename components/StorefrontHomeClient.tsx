@@ -1128,36 +1128,36 @@ export default function StorefrontHomeClient({
           aria-label="پیشنهادهای ویژه امروز"
           className="relative"
         >
-          <div className="flex items-stretch gap-3.5">
-            {/* Anchor Brand Card (Right in RTL) */}
-            <div className="w-[175px] sm:w-[205px] shrink-0 rounded-2xl bg-brand-primary text-brand-on-primary p-4 sm:p-5 flex flex-col items-center justify-between text-center gap-4 shadow-sm">
-              <div className="space-y-1.5 pt-1">
-                <div className="w-10 h-10 mx-auto rounded-full bg-brand-on-primary/15 flex items-center justify-center">
-                  <Zap className="w-6 h-6 text-brand-on-primary" />
+          <div className="flex flex-col items-stretch gap-3.5 sm:flex-row">
+            {/* Offer prompt stays full-width on phones so the product carousel remains usable. */}
+            <div className="grid w-full shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 rounded-2xl bg-brand-primary p-3 text-brand-on-primary shadow-sm sm:w-[205px] sm:flex sm:flex-col sm:items-center sm:justify-between sm:gap-4 sm:p-5 sm:text-center">
+              <div className="flex min-w-0 items-center gap-2 sm:flex-col sm:gap-1.5 sm:pt-1">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-on-primary/15 sm:h-10 sm:w-10">
+                  <Zap className="h-5 w-5 text-brand-on-primary sm:h-6 sm:w-6" />
                 </div>
-                <h2 className="text-lg sm:text-xl font-extrabold">
-                  پیشنهاد ویژه
-                </h2>
-                <p className="text-xs text-brand-on-primary/85">
-                  فقط تا پایان امروز
-                </p>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-extrabold sm:text-xl">پیشنهاد ویژه</h2>
+                  <p className="hidden text-xs text-brand-on-primary/85 sm:block">
+                    فقط تا پایان امروز
+                  </p>
+                </div>
               </div>
 
               {/* Countdown Timer */}
               <div
                 dir="ltr"
                 aria-label="زمان باقی‌مانده پیشنهاد ویژه"
-                className="flex items-center justify-center gap-1.5 font-mono tabular-nums"
+                className="flex items-center justify-center gap-1 font-mono tabular-nums sm:gap-1.5"
               >
-                <span className="w-9 h-9 rounded-lg bg-brand-surface text-brand-ink font-extrabold text-sm flex items-center justify-center">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-surface text-xs font-extrabold text-brand-ink sm:h-9 sm:w-9 sm:text-sm">
                   {countdownParts.h}
                 </span>
                 <span className="font-bold text-brand-on-primary">:</span>
-                <span className="w-9 h-9 rounded-lg bg-brand-surface text-brand-ink font-extrabold text-sm flex items-center justify-center">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-surface text-xs font-extrabold text-brand-ink sm:h-9 sm:w-9 sm:text-sm">
                   {countdownParts.m}
                 </span>
                 <span className="font-bold text-brand-on-primary">:</span>
-                <span className="w-9 h-9 rounded-lg bg-brand-surface text-brand-ink font-extrabold text-sm flex items-center justify-center">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-surface text-xs font-extrabold text-brand-ink sm:h-9 sm:w-9 sm:text-sm">
                   {countdownParts.s}
                 </span>
               </div>
@@ -1170,7 +1170,7 @@ export default function StorefrontHomeClient({
                   setSelectedSubcategorySlug('ALL');
                   scrollToCatalog();
                 }}
-                className="w-full py-2 rounded-xl bg-brand-surface hover:bg-brand-surface-subtle text-brand-ink text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+                className="col-span-2 w-full rounded-xl bg-brand-surface py-2 text-xs font-bold text-brand-ink transition-colors hover:bg-brand-surface-subtle sm:col-span-1"
               >
                 مشاهده همه
               </button>
@@ -1178,20 +1178,38 @@ export default function StorefrontHomeClient({
 
             {/* Scrollable Offer Product Cards */}
             <div className="relative flex-1 min-w-0">
-              <button
-                type="button"
-                onClick={() => scrollOffers('prev')}
-                aria-label="اسکرول به راست"
-                className="hidden md:flex absolute right-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-brand-surface border border-brand-border shadow-md items-center justify-center text-brand-ink hover:border-brand-primary transition-colors cursor-pointer"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
+              {specialOfferProducts.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => scrollOffers('prev')}
+                  aria-label="اسکرول به راست"
+                  className="hidden md:flex absolute right-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-brand-surface border border-brand-border shadow-md items-center justify-center text-brand-ink hover:border-brand-primary transition-colors cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              )}
 
               <div
                 ref={offersScrollRef}
                 className="flex gap-3.5 overflow-x-auto pb-1 scroll-smooth no-scrollbar h-full"
               >
-                {specialOfferProducts.map((item) => {
+                {specialOfferProducts.length === 0 ? (
+                  <div className="flex min-h-[220px] min-w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-brand-border bg-brand-surface px-4 text-center">
+                    <p className="text-sm font-bold text-brand-ink-secondary">
+                      در حال حاضر پیشنهاد ویژه‌ای برای نمایش نداریم.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOnlyOffers(false);
+                        scrollToCatalog();
+                      }}
+                      className="text-xs font-bold text-brand-primary underline underline-offset-4"
+                    >
+                      مشاهده همه کالاها
+                    </button>
+                  </div>
+                ) : specialOfferProducts.map((item) => {
                   const imgSrc =
                     PRODUCT_IMAGE_MAP[item.product.imageKey] || drillImg;
                   return (
@@ -1255,14 +1273,16 @@ export default function StorefrontHomeClient({
                 })}
               </div>
 
-              <button
-                type="button"
-                onClick={() => scrollOffers('next')}
-                aria-label="اسکرول به چپ"
-                className="hidden md:flex absolute left-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-brand-surface border border-brand-border shadow-md items-center justify-center text-brand-ink hover:border-brand-primary transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
+              {specialOfferProducts.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => scrollOffers('next')}
+                  aria-label="اسکرول به چپ"
+                  className="hidden md:flex absolute left-2 top-1/2 -translate-y-1/2 z-10 w-9 h-9 rounded-full bg-brand-surface border border-brand-border shadow-md items-center justify-center text-brand-ink hover:border-brand-primary transition-colors cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </div>
         </section>
@@ -1532,7 +1552,7 @@ export default function StorefrontHomeClient({
             aria-hidden="true"
           />
 
-          <aside className="w-full max-w-md bg-brand-surface h-full flex flex-col justify-between border-r border-brand-border shadow-2xl">
+          <aside className="flex h-dvh w-full max-w-md flex-col justify-between border-r border-brand-border bg-brand-surface shadow-2xl">
             {/* Drawer Header */}
             <div className="px-5 py-4 border-b border-brand-border flex items-center justify-between">
               <div className="flex items-center gap-2.5">

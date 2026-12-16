@@ -189,6 +189,10 @@
     transform: scale(1.035);
   }
 
+  .safe-area-bottom {
+    padding-bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

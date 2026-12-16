@@ -179,10 +179,10 @@ export default async function ProductSsrPage({
           </nav>
 
           <Link
-            href="/#chapter-9-hub"
+            href="/#catalog-grid"
             className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
           >
-            بازگشت به پنل
+            بازگشت به فروشگاه
           </Link>
         </div>
       </header>
