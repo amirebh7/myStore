@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import sharp from 'sharp';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { resolveMediaVolumePath } from '../lib/media/resolve-volume-path.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const seedFiles = [
@@ -14,17 +15,21 @@ const seedFiles = [
 ];
 
 export async function seedCatalogImages(sourceMode = 'source') {
-  const configuredPath = process.env.VOLUME_STORAGE_PATH?.trim();
-  if (process.env.NODE_ENV === 'production' && !configuredPath) {
-    throw new Error('VOLUME_STORAGE_PATH must point to a mounted persistent volume.');
+  const volumeResolution = resolveMediaVolumePath({ cwd: root });
+  const volumeRoot = volumeResolution.path;
+  if (volumeResolution.autoDetected) {
+    console.warn(
+      `VOLUME_STORAGE_PATH was not set; using ${volumeRoot} (${volumeResolution.source}). Set VOLUME_STORAGE_PATH explicitly in the pod configuration.`
+    );
   }
-
-  const volumeRoot = path.resolve(configuredPath || path.join(root, '.local-media'));
   if (process.env.NODE_ENV === 'production') {
     const volumeStat = await fs.stat(volumeRoot).catch(() => null);
     if (!volumeStat?.isDirectory()) {
       throw new Error(`Persistent volume directory does not exist or is not mounted: ${volumeRoot}`);
     }
+    await fs.access(volumeRoot, fs.constants.W_OK).catch(() => {
+      throw new Error(`Persistent volume directory is not writable by the app: ${volumeRoot}`);
+    });
   }
   const sourceRoot = sourceMode === 'standalone'
     ? path.join(root, '.next/standalone/.image-seed')
