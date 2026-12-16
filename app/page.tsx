@@ -15,21 +15,26 @@ export default async function HomePage() {
   let snapshot: FoundationSnapshot = buildDefaultStorefrontSnapshot();
   let siteSettings: LaunchSiteSettingsRecord | null = null;
 
-  try {
-    const raw = await getChapterOneFoundationSnapshot();
-    const parsed = JSON.parse(JSON.stringify(raw)) as FoundationSnapshot;
-    if (parsed.products && parsed.products.length > 0) {
-      snapshot = parsed;
+  const [foundationRes, launchRes] = await Promise.allSettled([
+    getChapterOneFoundationSnapshot(),
+    getChapterTenLaunchSnapshot(),
+  ]);
+
+  if (foundationRes.status === 'fulfilled' && foundationRes.value) {
+    try {
+      const parsed = JSON.parse(
+        JSON.stringify(foundationRes.value)
+      ) as FoundationSnapshot;
+      if (parsed.products && parsed.products.length > 0) {
+        snapshot = parsed;
+      }
+    } catch {
+      // Graceful storefront catalog fallback
     }
-  } catch {
-    // Graceful storefront catalog fallback when Cloud SQL socket is not attached
   }
 
-  try {
-    const launchOps = await getChapterTenLaunchSnapshot();
-    siteSettings = launchOps?.settings || null;
-  } catch {
-    // Graceful default trust settings fallback
+  if (launchRes.status === 'fulfilled') {
+    siteSettings = launchRes.value?.settings || null;
   }
 
   const hierarchicalCategories = buildMergedHierarchicalCategories(

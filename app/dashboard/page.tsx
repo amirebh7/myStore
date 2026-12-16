@@ -46,61 +46,52 @@ export default async function DashboardPage() {
   let taxShipping: ChapterSeventeenSnapshot | null = null;
   let ecosystem: ChapterEighteenSnapshot | null = null;
 
-  try {
-    const raw = await getChapterOneFoundationSnapshot();
-    const parsed = JSON.parse(JSON.stringify(raw)) as FoundationSnapshot;
-    if (parsed.products && parsed.products.length > 0) {
-      snapshot = parsed;
-    }
-  } catch {
-    // Graceful fallback when Cloud SQL socket is not attached
-  }
+  const [
+    foundationRes,
+    launchRes,
+    pricingRes,
+    accountingRes,
+    marketplaceRes,
+    b2bRes,
+    crmRes,
+    competitorRes,
+    taxRes,
+    ecosystemRes,
+  ] = await Promise.allSettled([
+    getChapterOneFoundationSnapshot(),
+    getChapterTenLaunchSnapshot(),
+    getChapterElevenPricingSnapshot(),
+    getChapterTwelveAccountingSnapshot(),
+    getChapterThirteenMarketplaceSnapshot(),
+    getChapterFourteenSnapshot(),
+    getChapterFifteenSnapshot(),
+    getChapterSixteenSnapshot(),
+    getChapterSeventeenSnapshot(),
+    getChapterEighteenSnapshot(),
+  ]);
 
-  try {
-    launchOps = await getChapterTenLaunchSnapshot();
-  } catch {
-    // Graceful default
+  if (foundationRes.status === 'fulfilled' && foundationRes.value) {
+    try {
+      const parsed = JSON.parse(
+        JSON.stringify(foundationRes.value)
+      ) as FoundationSnapshot;
+      if (parsed.products && parsed.products.length > 0) {
+        snapshot = parsed;
+      }
+    } catch {
+      // Graceful fallback when snapshot serialization fails
+    }
   }
-  try {
-    pricing = await getChapterElevenPricingSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    accounting = await getChapterTwelveAccountingSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    marketplace = await getChapterThirteenMarketplaceSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    b2bBnpl = await getChapterFourteenSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    crmMarketing = await getChapterFifteenSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    competitorRepricing = await getChapterSixteenSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    taxShipping = await getChapterSeventeenSnapshot();
-  } catch {
-    // Graceful default
-  }
-  try {
-    ecosystem = await getChapterEighteenSnapshot();
-  } catch {
-    // Graceful default
-  }
+  if (launchRes.status === 'fulfilled') launchOps = launchRes.value;
+  if (pricingRes.status === 'fulfilled') pricing = pricingRes.value;
+  if (accountingRes.status === 'fulfilled') accounting = accountingRes.value;
+  if (marketplaceRes.status === 'fulfilled') marketplace = marketplaceRes.value;
+  if (b2bRes.status === 'fulfilled') b2bBnpl = b2bRes.value;
+  if (crmRes.status === 'fulfilled') crmMarketing = crmRes.value;
+  if (competitorRes.status === 'fulfilled')
+    competitorRepricing = competitorRes.value;
+  if (taxRes.status === 'fulfilled') taxShipping = taxRes.value;
+  if (ecosystemRes.status === 'fulfilled') ecosystem = ecosystemRes.value;
 
   const hierarchicalCategories = buildMergedHierarchicalCategories(
     snapshot.categories
