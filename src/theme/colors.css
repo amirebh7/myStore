@@ -58,4 +58,14 @@
   --brand-warning: #B45309;
   --brand-warning-soft: #FFFBEB;
   --brand-warning-border: #FDE68A;
+
+  /* ۹. لایه‌ها و فوتر فروشگاه */
+  --brand-overlay: rgba(24, 24, 27, 0.48);
+  --brand-shadow: 24 24 27;
+  --brand-footer: #18181B;
+  --brand-footer-surface: #27272A;
+  --brand-footer-border: #3F3F46;
+  --brand-footer-text: #F4F4F5;
+  --brand-footer-muted: #A1A1AA;
+  --brand-footer-accent: #FCA5B4;
 }
