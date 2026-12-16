@@ -13,6 +13,8 @@ import {
   requireBffStaffActor,
   resolveOptionalBffActorUid,
 } from '../../../../lib/security/bff-actor.ts';
+import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
+import { storefrontSeoRequestSchema } from '../../../../lib/validators/bff-input-schemas.ts';
 
 /**
  * لایه BFF فصل ۹ — ثبت و تایید RBAC نظرات چندمعیاره، پرسش‌وپاسخ رسمی و انتشار مقالات وبلاگ سئومحور
@@ -31,8 +33,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const action = String(body.action || '');
+    const parsedBody = await readJsonRequest(req, storefrontSeoRequestSchema);
+    if (!parsedBody.success) return parsedBody.response;
+    const body = parsedBody.data;
+    const action = body.action;
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
     const publicActions = new Set(['SUBMIT_REVIEW', 'VOTE_REVIEW_HELPFUL', 'SUBMIT_QUESTION']);
@@ -41,7 +45,7 @@ export async function POST(req: NextRequest) {
       ? (await resolveOptionalBffActorUid(req)).actorUid
       : (await requireBffStaffActor(req, permissionCode)).actorUid;
 
-    if (action === 'SUBMIT_REVIEW') {
+    if (body.action === 'SUBMIT_REVIEW') {
       const pros = Array.isArray(body.pros)
         ? body.pros.map((x: unknown) => String(x))
         : String(body.prosText || '')
@@ -77,7 +81,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'MODERATE_REVIEW') {
+    if (body.action === 'MODERATE_REVIEW') {
       const decision =
         body.decision === 'REJECTED' ? 'REJECTED' : 'APPROVED';
       const result = await moderateProductReview({
@@ -100,7 +104,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'VOTE_REVIEW_HELPFUL') {
+    if (body.action === 'VOTE_REVIEW_HELPFUL') {
       const result = await voteReviewHelpful(Number(body.reviewId));
       return NextResponse.json({
         ok: true,
@@ -110,7 +114,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'SUBMIT_QUESTION') {
+    if (body.action === 'SUBMIT_QUESTION') {
       const result = await submitProductQuestion({
         productId: Number(body.productId),
         askerNameFa: String(body.askerNameFa || ''),
@@ -126,7 +130,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'ANSWER_QUESTION') {
+    if (body.action === 'ANSWER_QUESTION') {
       const result = await answerProductQuestion({
         questionId: Number(body.questionId),
         answerFa: String(body.answerFa || ''),
@@ -144,7 +148,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'CREATE_BLOG_POST') {
+    if (body.action === 'CREATE_BLOG_POST') {
       const relatedProductIds = Array.isArray(body.relatedProductIds)
         ? body.relatedProductIds.map((id: unknown) => Number(id))
         : [];

@@ -8,6 +8,8 @@ import {
   updateShippingLogisticsConfig,
 } from '../../../../src/db/queries.ts';
 import { resolveGuestCartSession } from '../../../../lib/security/guest-cart-session.ts';
+import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
+import { shippingPaymentRequestSchema } from '../../../../lib/validators/bff-input-schemas.ts';
 import {
   BffAuthenticationError,
   requireBffStaffActor,
@@ -32,15 +34,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const action = String(body.action || '');
+    const parsedBody = await readJsonRequest(req, shippingPaymentRequestSchema);
+    if (!parsedBody.success) return parsedBody.response;
+    const body = parsedBody.data;
+    const action = body.action;
     const identity = await resolveOptionalBffActorUid(req);
     const actorUid = identity.actorUid;
     const publicCartAction = action === 'CALCULATE_SHIPPING' || action === 'INITIATE_SHAPARAK_PAYMENT';
+    const requestedSessionKey = 'sessionKey' in body ? body.sessionKey : undefined;
     const guestCartSession = publicCartAction
-      ? resolveGuestCartSession(req, body.sessionKey, identity.authSource === 'PREVIEW_CONSOLE')
+      ? resolveGuestCartSession(req, requestedSessionKey, identity.authSource === 'PREVIEW_CONSOLE')
       : undefined;
-    const sessionKey = guestCartSession?.sessionKey || String(body.sessionKey || 'GUEST-CART-1404-001');
+    const sessionKey = guestCartSession?.sessionKey || requestedSessionKey || 'GUEST-CART-1404-001';
     const send = (payload: unknown) => {
       const response = NextResponse.json(payload);
       if (guestCartSession?.setCookieHeader) {
@@ -67,7 +72,7 @@ export async function POST(req: NextRequest) {
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
-    if (action === 'CALCULATE_SHIPPING') {
+    if (body.action === 'CALCULATE_SHIPPING') {
       const quoteSummary = await calculateShippingQuotesForCart({
         sessionKey,
         destinationCityFa: String(body.destinationCityFa || 'مشهد'),
@@ -84,7 +89,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'UPDATE_SHIPPING_CONFIG') {
+    if (body.action === 'UPDATE_SHIPPING_CONFIG') {
       const result = await updateShippingLogisticsConfig({
         marginPercent: Number(body.marginPercent ?? 15),
         freeShippingThresholdToman: Number(
@@ -103,7 +108,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'INITIATE_SHAPARAK_PAYMENT') {
+    if (body.action === 'INITIATE_SHAPARAK_PAYMENT') {
       const result = await initiateShaparakGatewayTransaction({
         sessionKey,
         gatewayCode:
@@ -132,7 +137,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'SIMULATE_SHAPARAK_CALLBACK') {
+    if (body.action === 'SIMULATE_SHAPARAK_CALLBACK') {
       const result = await simulateShaparakGatewayCallback({
         transactionNumber: String(body.transactionNumber || ''),
         outcome:
@@ -149,7 +154,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'TRIGGER_SHIPMENT_STAGE_SMS') {
+    if (body.action === 'TRIGGER_SHIPMENT_STAGE_SMS') {
       const stageRaw = String(body.stage || 'STAGE_2_DISPATCHED');
       const stage =
         stageRaw === 'STAGE_1_PREPARING'

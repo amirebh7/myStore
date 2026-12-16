@@ -11,6 +11,8 @@ import {
   signBffSessionToken,
   verifyBffSessionCookieValue,
 } from '../../../../lib/security/rbac-and-storage.ts';
+import { z } from 'zod';
+import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
 import {
   claimFirstRunAdminPasscode,
   getPreviewSession,
@@ -20,6 +22,11 @@ import {
   savePreviewSession,
   verifyAdminPasscode,
 } from '../../../../lib/security/session-store.ts';
+
+const sessionActionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('LOGOUT') }),
+  z.object({ action: z.literal('CLAIM_OR_VERIFY_ADMIN'), passcode: z.string().trim().min(6).max(256) }),
+]);
 
 export async function GET(req: NextRequest) {
   try {
@@ -141,7 +148,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
+    const parsedBody = await readJsonRequest(req, sessionActionSchema);
+    if (!parsedBody.success) return parsedBody.response;
+    const body = parsedBody.data;
     const isHttps = isHttpsRequest(req);
 
     if (body.action === 'LOGOUT') {
@@ -166,13 +175,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'CLAIM_OR_VERIFY_ADMIN') {
-      const passcode = String(body.passcode || '').trim();
-      if (passcode.length < 6) {
-        return NextResponse.json(
-          { ok: false, error: 'رمز عبور مدیریت باید حداقل ۶ کاراکتر باشد.' },
-          { status: 400 }
-        );
-      }
+      const passcode = body.passcode;
 
       if (!isAdminConfigured()) {
         claimFirstRunAdminPasscode(passcode);

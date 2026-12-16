@@ -8,6 +8,8 @@ import {
   BffAuthenticationError,
   requireBffStaffActor,
 } from '../../../../lib/security/bff-actor.ts';
+import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
+import { catalogRequestSchema } from '../../../../lib/validators/bff-input-schemas.ts';
 
 export async function POST(req: NextRequest) {
   try {
@@ -20,18 +22,20 @@ export async function POST(req: NextRequest) {
     }
 
     const { actorUid } = await requireBffStaffActor(req, 'EDIT_CATALOG');
-    const body = await req.json();
+    const parsedBody = await readJsonRequest(req, catalogRequestSchema);
+    if (!parsedBody.success) return parsedBody.response;
+    const body = parsedBody.data;
     const ipAddress =
       req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
 
     if (body.action === 'SUBMIT_PRICE_INQUIRY') {
       const createdInquiry = await submitPriceInquiryRequest({
-        productId: Number(body.productId),
-        customerNameFa: String(body.customerNameFa || ''),
-        rawPhone: String(body.phone || ''),
-        companyNameFa: body.companyNameFa ? String(body.companyNameFa) : undefined,
-        requestedQty: Number(body.requestedQty || 1),
-        projectNoteFa: body.projectNoteFa ? String(body.projectNoteFa) : undefined,
+        productId: body.productId,
+        customerNameFa: body.customerNameFa,
+        rawPhone: body.phone,
+        companyNameFa: body.companyNameFa,
+        requestedQty: body.requestedQty,
+        projectNoteFa: body.projectNoteFa,
         ipAddress,
       });
 
@@ -45,15 +49,15 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'ADD_MATRIX_VARIANT') {
       const createdVariant = await addMatrixVariantToProduct({
-        productId: Number(body.productId),
-        sku: String(body.sku || ''),
-        colorFa: String(body.colorFa || ''),
-        sizeOrModelFa: String(body.sizeOrModelFa || ''),
-        warrantyFa: String(body.warrantyFa || ''),
-        priceToman: Number(body.priceToman || 0),
-        b2bPriceToman: Number(body.b2bPriceToman || 0),
-        warehouseId: Number(body.warehouseId || 1),
-        initialOnHand: Number(body.initialOnHand || 10),
+        productId: body.productId,
+        sku: body.sku,
+        colorFa: body.colorFa,
+        sizeOrModelFa: body.sizeOrModelFa,
+        warrantyFa: body.warrantyFa,
+        priceToman: body.priceToman,
+        b2bPriceToman: body.b2bPriceToman,
+        warehouseId: body.warehouseId,
+        initialOnHand: body.initialOnHand,
         actorUid,
         ipAddress,
       });

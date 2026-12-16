@@ -14,6 +14,8 @@ import {
   verifyBffSessionCookieValue,
 } from '../../../../../lib/security/rbac-and-storage.ts';
 import { sanitizePublicErrorMessage } from '../../../../../lib/security/bff-actor.ts';
+import { readJsonRequest } from '../../../../../lib/validators/api-request.ts';
+import { otpRequestSchema } from '../../../../../lib/validators/bff-input-schemas.ts';
 
 function extractClientIp(req: NextRequest): string {
   const forwarded = req.headers.get('x-forwarded-for');
@@ -37,7 +39,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
+    const parsedBody = await readJsonRequest(req, otpRequestSchema);
+    if (!parsedBody.success) return parsedBody.response;
+    const body = parsedBody.data;
     const ipAddress = extractClientIp(req);
     const userAgent = req.headers.get('user-agent') || 'Browser-Client';
     const isHttps = isHttpsRequest(req);

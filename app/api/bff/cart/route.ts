@@ -8,6 +8,8 @@ import {
   triggerBullMq30MinExpirySimulation,
 } from '../../../../src/db/queries.ts';
 import { resolveGuestCartSession } from '../../../../lib/security/guest-cart-session.ts';
+import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
+import { cartRequestSchema } from '../../../../lib/validators/bff-input-schemas.ts';
 import {
   BffAuthenticationError,
   requireBffStaffActor,
@@ -36,8 +38,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body = await req.json();
-    const action = String(body.action || '');
+    const parsedBody = await readJsonRequest(req, cartRequestSchema);
+    if (!parsedBody.success) return parsedBody.response;
+    const body = parsedBody.data;
+    // Accept the two legacy storefront action names while routing them through the
+    // same validated reservation operation as the cart workspace.
+    const action = body.action === 'ADD_ITEM' || body.action === 'RESERVE_ITEM'
+      ? 'ADD_OR_UPDATE_ITEM'
+      : body.action;
     const ipAddress = getClientIp(req);
     const identity = await resolveOptionalBffActorUid(req);
     const actorUid = identity.actorUid;
@@ -81,9 +89,17 @@ export async function POST(req: NextRequest) {
     };
 
     if (action === 'ADD_OR_UPDATE_ITEM') {
-      const quantityDelta = Number(body.quantityDelta);
-      const variantId = Number(body.variantId);
-      const warehouseId = Number(body.warehouseId || 1);
+      const quantityDelta = body.action === 'ADD_ITEM'
+        ? body.quantity
+        : body.action === 'ADD_OR_UPDATE_ITEM' || body.action === 'RESERVE_ITEM'
+          ? body.quantityDelta
+          : 0;
+      const variantId = body.action === 'ADD_ITEM' || body.action === 'ADD_OR_UPDATE_ITEM' || body.action === 'RESERVE_ITEM'
+        ? body.variantId
+        : 0;
+      const warehouseId = body.action === 'ADD_OR_UPDATE_ITEM' || body.action === 'RESERVE_ITEM'
+        ? body.warehouseId ?? 1
+        : 1;
       if (
         !Number.isSafeInteger(variantId) || variantId < 1 ||
         !Number.isSafeInteger(warehouseId) || warehouseId < 1 ||
@@ -110,11 +126,11 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'MERGE_WITH_OTP') {
+    if (body.action === 'MERGE_WITH_OTP') {
       const result = await mergeGuestCartWithOtpCheckout({
         sessionKey,
-        phoneRaw: String(body.phone || ''),
-        otpCodeRaw: String(body.otpCode || ''),
+        phoneRaw: body.phone || body.phoneRaw || '',
+        otpCodeRaw: body.otpCode || body.otpCodeRaw || '',
         ipAddress,
       });
       return send({
@@ -125,7 +141,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    if (action === 'APPLY_DISCOUNT') {
+    if (body.action === 'APPLY_DISCOUNT') {
       if (body.forceReplace) {
         const staff = await requireBffStaffActor(req, 'MANAGE_SEO_BLOG');
         if (staff.actorUid !== actorUid) {
@@ -135,7 +151,7 @@ export async function POST(req: NextRequest) {
       }
       const result = await applyDiscountCodeWithMaxWinsRule({
         sessionKey,
-        candidateCodeRaw: String(body.discountCode || ''),
+        candidateCodeRaw: body.discountCode || body.candidateCodeRaw || '',
         forceReplace: Boolean(body.forceReplace),
         actorUid,
         ipAddress,
