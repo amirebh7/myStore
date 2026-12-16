@@ -21,6 +21,7 @@ import {
 
 interface StorefrontTrustFooterProps {
   settings?: LaunchSiteSettingsRecord | null;
+  showStoreAddress?: boolean;
 }
 
 const LEGAL_FOOTER_LINKS = [
@@ -33,6 +34,7 @@ const LEGAL_FOOTER_LINKS = [
 
 export default function StorefrontTrustFooter({
   settings,
+  showStoreAddress = true,
 }: StorefrontTrustFooterProps) {
   const cfg = settings ?? DEFAULT_LAUNCH_SITE_SETTINGS;
 
@@ -88,15 +90,17 @@ export default function StorefrontTrustFooter({
                 <Clock className="w-4 h-4 text-brand-footer-accent shrink-0 mt-1" />
                 <span className="leading-relaxed">{cfg.supportHoursFa}</span>
               </div>
-              <div className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-brand-footer-accent shrink-0 mt-1" />
-                <span className="leading-relaxed">
-                  {cfg.storeAddressFa}{' '}
-                  <span className="text-brand-footer-muted font-mono tabular-nums">
-                    (کد پستی: {cfg.storePostalCode})
+              {showStoreAddress && (
+                <div className="flex items-start gap-2.5">
+                  <MapPin className="w-4 h-4 text-brand-footer-accent shrink-0 mt-1" />
+                  <span className="leading-relaxed">
+                    {cfg.storeAddressFa}{' '}
+                    <span className="text-brand-footer-muted font-mono tabular-nums">
+                      (کد پستی: {cfg.storePostalCode})
+                    </span>
                   </span>
-                </span>
-              </div>
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">

@@ -743,8 +743,8 @@ export default function StorefrontHomeClient({
 
         {/* 3. Category Navigation Row + Mega-Menu Trigger */}
         <div className="border-t border-brand-border/70 bg-brand-surface relative">
-          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-12 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-5 lg:gap-7 overflow-x-auto no-scrollbar">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 min-h-12 py-1 flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMegaMenuOpen((prev) => !prev)}
@@ -752,36 +752,38 @@ export default function StorefrontHomeClient({
                 aria-expanded={megaMenuOpen}
                 aria-haspopup="true"
                 aria-controls="storefront-category-menu"
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary text-xs sm:text-sm font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-2 rounded-lg bg-brand-primary px-3.5 py-2 text-xs font-bold text-brand-on-primary transition-colors hover:bg-brand-primary-hover sm:text-sm"
               >
-                <Menu className="w-4 h-4" />
+                <Menu className="h-4 w-4" />
                 <span>دسته‌بندی کالاها</span>
               </button>
 
-              {parentCategories.slice(0, 5).map((cat) => (
-                <button
-                  key={cat.slug}
-                  type="button"
-                  onClick={() => selectCategoryFilter(cat.slug)}
-                  className={`inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                    selectedCategorySlug === cat.slug
-                      ? 'text-brand-primary font-bold'
-                      : 'text-brand-ink-secondary hover:text-brand-primary'
-                  }`}
-                >
-                  {renderCategoryIcon(cat.iconKey, 'w-4 h-4')}
-                  <span>{cat.nameFa}</span>
-                </button>
-              ))}
+              <div className="hidden min-w-0 items-center gap-5 lg:flex">
+                {parentCategories.slice(0, 5).map((cat) => (
+                  <button
+                    key={cat.slug}
+                    type="button"
+                    onClick={() => selectCategoryFilter(cat.slug)}
+                    className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors xl:text-sm ${
+                      selectedCategorySlug === cat.slug
+                        ? 'text-brand-primary font-bold'
+                        : 'text-brand-ink-secondary hover:text-brand-primary'
+                    }`}
+                  >
+                    {renderCategoryIcon(cat.iconKey, 'h-4 w-4')}
+                    <span>{cat.nameFa}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             {specialOfferProducts.length > 0 && (
               <button
                 type="button"
                 onClick={showSpecialOffers}
-                className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-brand-primary hover:text-brand-primary-hover whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-bold text-brand-primary transition-colors hover:text-brand-primary-hover sm:text-sm"
               >
-                <Percent className="w-4 h-4" />
+                <Percent className="h-4 w-4" />
                 <span>پیشنهادهای ویژه</span>
               </button>
             )}
@@ -999,61 +1001,6 @@ export default function StorefrontHomeClient({
           </div>
 
 
-        </section>
-          </>
-        )}
-
-        {viewMode === 'home' && (
-          <>
-        {/* SECTION 2: Horizontal Category Icon Tiles Strip */}
-        <section aria-label="نوار دسته‌بندی محصولات">
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-8 gap-3">
-            {parentCategories.slice(0, 7).map((cat) => {
-              const isSelected = selectedCategorySlug === cat.slug;
-              return (
-                <button
-                  key={cat.slug}
-                  type="button"
-                  onClick={() => selectCategoryFilter(cat.slug)}
-                  className={`group storefront-card flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-2xl bg-brand-surface border transition-all duration-150 cursor-pointer ${
-                    isSelected
-                      ? 'border-brand-primary ring-2 ring-[var(--brand-focus-ring)]'
-                      : 'border-brand-border hover:border-brand-primary/60'
-                  }`}
-                >
-                  <span
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-colors ${
-                      isSelected
-                        ? 'bg-brand-primary text-brand-on-primary'
-                        : 'bg-brand-surface-subtle text-brand-primary group-hover:bg-brand-primary-soft'
-                    }`}
-                  >
-                    {renderCategoryIcon(cat.iconKey, 'w-6 h-6')}
-                  </span>
-                  <span className="text-[11px] sm:text-xs font-bold text-brand-ink text-center line-clamp-1">
-                    {cat.nameFa}
-                  </span>
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => selectCategoryFilter('ALL')}
-              className={`group storefront-card flex flex-col items-center justify-center gap-2.5 p-3.5 rounded-2xl bg-brand-surface border transition-all duration-150 cursor-pointer ${
-                selectedCategorySlug === 'ALL' && !onlyOffers
-                  ? 'border-brand-primary ring-2 ring-[var(--brand-focus-ring)]'
-                  : 'border-brand-border hover:border-brand-primary/60'
-              }`}
-            >
-              <span className="w-12 h-12 rounded-2xl bg-brand-surface-subtle text-brand-ink-secondary group-hover:text-brand-primary flex items-center justify-center transition-colors">
-                <LayoutGrid className="w-6 h-6" strokeWidth={1.8} />
-              </span>
-              <span className="text-[11px] sm:text-xs font-bold text-brand-ink text-center">
-                همه دسته‌بندی‌ها
-              </span>
-            </button>
-          </div>
         </section>
           </>
         )}
@@ -1464,7 +1411,10 @@ export default function StorefrontHomeClient({
         </section>
       </main>
 
-      <StorefrontTrustFooter settings={siteSettings} />
+      <StorefrontTrustFooter
+        settings={siteSettings}
+        showStoreAddress={viewMode === 'catalog'}
+      />
 
       {/* Slide-Over Cart Drawer */}
       {cartOpen && (
