@@ -3,8 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Image, { StaticImageData } from 'next/image';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -13,7 +13,6 @@ import {
   Headphones,
   Lamp,
   LayoutGrid,
-  MapPin,
   Menu,
   Minus,
   PackageCheck,
@@ -66,23 +65,13 @@ const PRODUCT_IMAGE_MAP: Record<string, StaticImageData> = {
   heroBanner: heroBannerImg,
 };
 
-const DELIVERY_CITIES = [
-  'تهران، شهرک غرب',
-  'تهران، سعادت‌آباد',
-  'تهران، بازار حسن‌آباد',
-  'کرج، گوهردشت',
-  'اصفهان، خیابان چهارباغ',
-  'شیراز، معالی‌آباد',
-  'مشهد، بلوار سجاد',
-];
-
 const HERO_SLIDES = [
   {
     id: 'tools-festival',
-    badge: 'جشنواره فروش ویژه',
-    title: 'فروش ویژه ابزارآلات صنعتی و تجهیزات کمپینگ',
-    subtitle: 'دریل شارژی براش‌لس، تراز لیزری ۳۶۰ درجه، چادر ۴ فصل و بیشتر...',
-    ctaLabel: 'مشاهده و خرید',
+    badge: 'کالای منتخب فروشگاه',
+    title: 'ابزارآلات صنعتی و تجهیزات کمپینگ',
+    subtitle: 'تجهیزات کاربردی برای کارگاه، طبیعت‌گردی و صعود را پیدا کنید.',
+    ctaLabel: 'مشاهده محصولات',
     image: heroBannerImg,
     filterCategorySlug: 'ALL',
   },
@@ -110,6 +99,11 @@ interface StorefrontHomeClientProps {
   initialSnapshot: FoundationSnapshot;
   initialCategories: HierarchicalCategory[];
   siteSettings?: LaunchSiteSettingsRecord | null;
+  viewMode?: 'home' | 'catalog';
+  initialCategorySlug?: string;
+  initialSubcategorySlug?: string;
+  initialSearchQuery?: string;
+  initialOnlyOffers?: boolean;
 }
 
 function renderCategoryIcon(iconKey: CategoryIconKey, className = 'w-6 h-6') {
@@ -139,34 +133,36 @@ export default function StorefrontHomeClient({
   initialSnapshot,
   initialCategories,
   siteSettings,
+  viewMode = 'home',
+  initialCategorySlug = 'ALL',
+  initialSubcategorySlug = 'ALL',
+  initialSearchQuery = '',
+  initialOnlyOffers = false,
 }: StorefrontHomeClientProps) {
+  const router = useRouter();
   const [categories, setCategories] =
     useState<HierarchicalCategory[]>(initialCategories);
-  const [selectedCity, setSelectedCity] = useState(DELIVERY_CITIES[0]);
-  const [cityMenuOpen, setCityMenuOpen] = useState(false);
 
   // Header & Mega-Menu state
   const [megaMenuOpen, setMegaMenuOpen] = useState(false);
   const [hoveredParentSlug, setHoveredParentSlug] = useState<string | null>(
     null
   );
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
 
   // Hero Slider
   const [heroSlideIdx, setHeroSlideIdx] = useState(0);
 
   // Catalog Filters
   const [selectedCategorySlug, setSelectedCategorySlug] =
-    useState<string>('ALL');
+    useState<string>(initialCategorySlug);
   const [selectedSubcategorySlug, setSelectedSubcategorySlug] =
-    useState<string>('ALL');
-  const [onlyOffers, setOnlyOffers] = useState(false);
+    useState<string>(initialSubcategorySlug);
+  const [onlyOffers, setOnlyOffers] = useState(initialOnlyOffers);
   const [sortBy, setSortBy] = useState<
     'featured' | 'price-asc' | 'price-desc' | 'discount'
   >('featured');
 
-  // Countdown Timer (until end of day)
-  const [secondsLeft, setSecondsLeft] = useState(16 * 3600 + 24 * 60 + 8);
 
   // Cart Drawer State
   const [cartItems, setCartItems] = useState<StorefrontCartItem[]>([]);
@@ -248,17 +244,9 @@ export default function StorefrontHomeClient({
     }
   }, [cartItems]);
 
-  // Countdown tick
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSecondsLeft((prev) => (prev > 1 ? prev - 1 : 24 * 3600 - 1));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Keep overlays usable by keyboard and prevent the page behind the cart from scrolling.
   useEffect(() => {
-    if (!cartOpen && !megaMenuOpen && !cityMenuOpen) return;
+    if (!cartOpen && !megaMenuOpen) return;
 
     const previousOverflow = document.body.style.overflow;
     if (cartOpen) document.body.style.overflow = 'hidden';
@@ -267,7 +255,6 @@ export default function StorefrontHomeClient({
       if (event.key !== 'Escape') return;
       setCartOpen(false);
       setMegaMenuOpen(false);
-      setCityMenuOpen(false);
     };
 
     document.addEventListener('keydown', handleOverlayKeyDown);
@@ -275,15 +262,9 @@ export default function StorefrontHomeClient({
       document.removeEventListener('keydown', handleOverlayKeyDown);
       document.body.style.overflow = previousOverflow;
     };
-  }, [cartOpen, megaMenuOpen, cityMenuOpen]);
+  }, [cartOpen, megaMenuOpen]);
 
-  const countdownParts = useMemo(() => {
-    const h = Math.floor(secondsLeft / 3600);
-    const m = Math.floor((secondsLeft % 3600) / 60);
-    const s = secondsLeft % 60;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return { h: pad(h), m: pad(m), s: pad(s) };
-  }, [secondsLeft]);
+
 
   // Parent & Subcategory grouping
   const parentCategories = useMemo(
@@ -358,6 +339,8 @@ export default function StorefrontHomeClient({
         originalPriceToman,
         finalPriceToman,
         isSpecialOffer: promo.isSpecialOffer && !prod.isInquireOnly,
+        isBestSeller: Boolean(promo.isBestSeller),
+        isNewArrival: Boolean(promo.isNewArrival),
       };
     });
   }, [initialSnapshot, categories]);
@@ -366,6 +349,13 @@ export default function StorefrontHomeClient({
     () => enrichedProducts.filter((item) => item.isSpecialOffer),
     [enrichedProducts]
   );
+
+  const featuredProducts = useMemo(() => {
+    const curated = enrichedProducts.filter(
+      (item) => item.isBestSeller || item.isNewArrival
+    );
+    return (curated.length > 0 ? curated : enrichedProducts).slice(0, 6);
+  }, [enrichedProducts]);
 
   const visibleSubcategories = useMemo(() => {
     if (selectedCategorySlug === 'ALL') return [];
@@ -440,6 +430,9 @@ export default function StorefrontHomeClient({
     subcategoriesByParent,
   ]);
 
+  const productsForDisplay =
+    viewMode === 'catalog' ? filteredProducts : featuredProducts;
+
   const totalCartUnits = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
     [cartItems]
@@ -459,10 +452,47 @@ export default function StorefrontHomeClient({
   };
 
   const selectCategoryFilter = (parentSlug: string, subSlug = 'ALL') => {
+    setMegaMenuOpen(false);
+    if (viewMode === 'home') {
+      const params = new URLSearchParams();
+      if (parentSlug !== 'ALL') params.set('category', parentSlug);
+      if (subSlug !== 'ALL') params.set('subcategory', subSlug);
+      router.push(`/products${params.size ? `?${params.toString()}` : ''}`);
+      return;
+    }
     setSelectedCategorySlug(parentSlug);
     setSelectedSubcategorySlug(subSlug);
     setOnlyOffers(false);
-    setMegaMenuOpen(false);
+    scrollToCatalog();
+  };
+
+  const showSpecialOffers = () => {
+    if (viewMode === 'home') {
+      router.push('/products?offers=1');
+      return;
+    }
+    setSelectedCategorySlug('ALL');
+    setSelectedSubcategorySlug('ALL');
+    setOnlyOffers(true);
+    scrollToCatalog();
+  };
+
+  const handleSearchSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const params = new URLSearchParams();
+    if (searchQuery.trim()) params.set('q', searchQuery.trim());
+    if (viewMode === 'home') {
+      router.push(params.size ? `/products?${params.toString()}` : '/products');
+      return;
+    }
+    if (selectedCategorySlug !== 'ALL') {
+      params.set('category', selectedCategorySlug);
+    }
+    if (selectedSubcategorySlug !== 'ALL') {
+      params.set('subcategory', selectedSubcategorySlug);
+    }
+    if (onlyOffers) params.set('offers', '1');
+    router.push(`/products${params.size ? `?${params.toString()}` : ''}`);
     scrollToCatalog();
   };
 
@@ -558,43 +588,8 @@ export default function StorefrontHomeClient({
       {/* Top Header Stack */}
       <header className="sticky top-0 z-30 bg-brand-surface border-b border-brand-border">
         {/* 1. Slim Utility Trust & Delivery Bar */}
-        <div className="border-b border-brand-border/70 bg-brand-surface text-xs text-brand-ink-secondary">
-          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-between gap-4">
-            {/* Delivery City Selector */}
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setCityMenuOpen((prev) => !prev)}
-                className="inline-flex items-center gap-1.5 hover:text-brand-primary transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <MapPin className="w-3.5 h-3.5 text-brand-ink-muted shrink-0" />
-                <span>ارسال به {selectedCity}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-brand-ink-muted shrink-0" />
-              </button>
-
-              {cityMenuOpen && (
-                <div className="absolute right-0 top-full mt-1.5 w-56 bg-brand-surface border border-brand-border rounded-xl shadow-lg py-1.5 z-50">
-                  {DELIVERY_CITIES.map((city) => (
-                    <button
-                      key={city}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCity(city);
-                        setCityMenuOpen(false);
-                      }}
-                      className={`w-full text-right px-3.5 py-2 text-xs transition-colors cursor-pointer ${
-                        selectedCity === city
-                          ? 'bg-brand-primary-soft text-brand-primary font-bold'
-                          : 'text-brand-ink hover:bg-brand-surface-subtle'
-                      }`}
-                    >
-                      {city}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
+        <div className="hidden border-b border-brand-border/70 bg-brand-surface text-xs text-brand-ink-secondary md:block">
+          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-end gap-4">
             {/* Trust Highlights */}
             <div className="hidden md:flex items-center gap-4 text-[11px] lg:text-xs text-brand-ink-secondary">
               <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
@@ -657,10 +652,7 @@ export default function StorefrontHomeClient({
 
           {/* Search Bar */}
           <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              scrollToCatalog();
-            }}
+            onSubmit={handleSearchSubmit}
             className="hidden sm:flex flex-1 max-w-2xl items-center h-11 rounded-xl bg-brand-surface-subtle border border-brand-border focus-within:border-brand-primary focus-within:bg-brand-surface focus-within:shadow-[0_0_0_3px_var(--brand-focus-ring)] transition-all overflow-hidden"
           >
             <input
@@ -783,21 +775,16 @@ export default function StorefrontHomeClient({
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setOnlyOffers(true);
-                setSelectedCategorySlug('ALL');
-                setSelectedSubcategorySlug('ALL');
-                document
-                  .getElementById('special-offers')
-                  ?.scrollIntoView({ behavior: 'smooth' });
-              }}
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-brand-primary hover:text-brand-primary-hover whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Percent className="w-4 h-4" />
-              <span>پیشنهادهای ویژه</span>
-            </button>
+            {specialOfferProducts.length > 0 && (
+              <button
+                type="button"
+                onClick={showSpecialOffers}
+                className="hidden sm:inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-brand-primary hover:text-brand-primary-hover whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Percent className="w-4 h-4" />
+                <span>پیشنهادهای ویژه</span>
+              </button>
+            )}
           </div>
 
           {/* Hierarchical Category Mega-Menu */}
@@ -902,10 +889,7 @@ export default function StorefrontHomeClient({
       {/* Mobile Search Bar */}
       <div className="sm:hidden px-4 pt-3">
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            scrollToCatalog();
-          }}
+          onSubmit={handleSearchSubmit}
           className="flex items-center h-11 rounded-xl bg-brand-surface border border-brand-border overflow-hidden"
         >
           <input
@@ -945,13 +929,15 @@ export default function StorefrontHomeClient({
       )}
 
       <main className="flex-1 max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-5 lg:py-6 space-y-7">
+        {viewMode === 'home' && (
+          <>
         {/* SECTION 1: Hero Promotional Grid (Asymmetric 2-Column Split matching screenshot) */}
         <section
           aria-label="بنرهای ویژه فروشگاه"
           className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-stretch"
         >
           {/* Main Wide Hero Banner (Right in RTL) */}
-          <div className="lg:col-span-8 relative rounded-2xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[360px] bg-[var(--brand-hero-from)] flex flex-col justify-between p-6 sm:p-8 lg:p-10 storefront-card">
+          <div className="lg:col-span-12 relative rounded-2xl overflow-hidden min-h-[290px] sm:min-h-[340px] lg:min-h-[360px] bg-[var(--brand-hero-from)] flex flex-col justify-between p-6 sm:p-8 lg:p-10 storefront-card">
             <Image
               src={currentHero.image}
               alt={currentHero.title}
@@ -1012,65 +998,13 @@ export default function StorefrontHomeClient({
             </div>
           </div>
 
-          {/* 2 Stacked Side Promotional Cards (Left in RTL) */}
-          <div className="lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
-            {/* Promo Card 1: Power Tools */}
-            <div className="relative min-h-[132px] overflow-hidden rounded-2xl border border-brand-border/60 bg-gradient-to-l from-[var(--brand-promo-warm-from)] to-[var(--brand-promo-warm-to)] p-4 flex items-center justify-between gap-3 storefront-card sm:min-h-[168px] sm:p-5">
-              <div className="relative z-10 space-y-2.5 max-w-[165px]">
-                <div className="text-xs font-bold text-brand-ink-secondary">
-                  تخفیف ابزارآلات تا
-                </div>
-                <div className="text-3xl font-extrabold text-brand-primary tabular-nums leading-none">
-                  ٪۲۵
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectCategoryFilter('cordless-power-tools')}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-brand-surface hover:bg-brand-surface-subtle text-brand-ink text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>مشاهده محصولات</span>
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-brand-surface/60 sm:h-32 sm:w-32">
-                <Image
-                  src={drillImg}
-                  alt="ابزارآلات برقی و شارژی"
-                  fill
-                  referrerPolicy="no-referrer"
-                  className="object-cover"
-                />
-              </div>
-            </div>
 
-            {/* Promo Card 2: Camping Gear */}
-            <div className="relative min-h-[132px] overflow-hidden rounded-2xl border border-brand-border/60 bg-gradient-to-l from-[var(--brand-promo-cool-from)] to-[var(--brand-promo-cool-to)] p-4 flex items-center justify-between gap-3 storefront-card sm:min-h-[168px] sm:p-5">
-              <div className="relative z-10 space-y-2.5 max-w-[170px]">
-                <div className="text-sm sm:text-base font-extrabold text-brand-ink leading-snug">
-                  تجهیزات کمپینگ با بهترین قیمت
-                </div>
-                <button
-                  type="button"
-                  onClick={() => selectCategoryFilter('camping-cooking-gear')}
-                  className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-brand-surface hover:bg-brand-surface-subtle text-brand-ink text-xs font-bold shadow-sm transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <span>خرید کنید</span>
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-              </div>
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-brand-surface/60 sm:h-32 sm:w-32">
-                <Image
-                  src={stoveImg}
-                  alt="تجهیزات کمپینگ و کوهنوردی"
-                  fill
-                  referrerPolicy="no-referrer"
-                  className="object-cover"
-                />
-              </div>
-            </div>
-          </div>
         </section>
+          </>
+        )}
 
+        {viewMode === 'home' && (
+          <>
         {/* SECTION 2: Horizontal Category Icon Tiles Strip */}
         <section aria-label="نوار دسته‌بندی محصولات">
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-8 gap-3">
@@ -1121,11 +1055,15 @@ export default function StorefrontHomeClient({
             </button>
           </div>
         </section>
+          </>
+        )}
 
-        {/* SECTION 3: Special Offers Strip with Countdown Timer */}
+        {viewMode === 'home' && specialOfferProducts.length > 0 && (
+          <>
+        {/* SECTION 3: Special Offers Strip */}
         <section
           id="special-offers"
-          aria-label="پیشنهادهای ویژه امروز"
+          aria-label="پیشنهادهای ویژه فروشگاه"
           className="relative"
         >
           <div className="flex flex-col items-stretch gap-3.5 sm:flex-row">
@@ -1138,38 +1076,16 @@ export default function StorefrontHomeClient({
                 <div className="min-w-0">
                   <h2 className="text-sm font-extrabold sm:text-xl">پیشنهاد ویژه</h2>
                   <p className="hidden text-xs text-brand-on-primary/85 sm:block">
-                    فقط تا پایان امروز
+                    تخفیف‌های فعال فروشگاه
                   </p>
                 </div>
               </div>
 
-              {/* Countdown Timer */}
-              <div
-                dir="ltr"
-                aria-label="زمان باقی‌مانده پیشنهاد ویژه"
-                className="flex items-center justify-center gap-1 font-mono tabular-nums sm:gap-1.5"
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-surface text-xs font-extrabold text-brand-ink sm:h-9 sm:w-9 sm:text-sm">
-                  {countdownParts.h}
-                </span>
-                <span className="font-bold text-brand-on-primary">:</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-surface text-xs font-extrabold text-brand-ink sm:h-9 sm:w-9 sm:text-sm">
-                  {countdownParts.m}
-                </span>
-                <span className="font-bold text-brand-on-primary">:</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-brand-surface text-xs font-extrabold text-brand-ink sm:h-9 sm:w-9 sm:text-sm">
-                  {countdownParts.s}
-                </span>
-              </div>
+
 
               <button
                 type="button"
-                onClick={() => {
-                  setOnlyOffers(true);
-                  setSelectedCategorySlug('ALL');
-                  setSelectedSubcategorySlug('ALL');
-                  scrollToCatalog();
-                }}
+                onClick={showSpecialOffers}
                 className="col-span-2 w-full rounded-xl bg-brand-surface py-2 text-xs font-bold text-brand-ink transition-colors hover:bg-brand-surface-subtle sm:col-span-1"
               >
                 مشاهده همه
@@ -1193,23 +1109,7 @@ export default function StorefrontHomeClient({
                 ref={offersScrollRef}
                 className="flex gap-3.5 overflow-x-auto pb-1 scroll-smooth no-scrollbar h-full"
               >
-                {specialOfferProducts.length === 0 ? (
-                  <div className="flex min-h-[220px] min-w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-brand-border bg-brand-surface px-4 text-center">
-                    <p className="text-sm font-bold text-brand-ink-secondary">
-                      در حال حاضر پیشنهاد ویژه‌ای برای نمایش نداریم.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOnlyOffers(false);
-                        scrollToCatalog();
-                      }}
-                      className="text-xs font-bold text-brand-primary underline underline-offset-4"
-                    >
-                      مشاهده همه کالاها
-                    </button>
-                  </div>
-                ) : specialOfferProducts.map((item) => {
+                {specialOfferProducts.map((item) => {
                   const imgSrc =
                     PRODUCT_IMAGE_MAP[item.product.imageKey] || drillImg;
                   return (
@@ -1286,25 +1186,44 @@ export default function StorefrontHomeClient({
             </div>
           </div>
         </section>
+          </>
+        )}
 
-        {/* SECTION 4: Full Filterable Product Catalog Grid */}
+        {/* SECTION 4: Product Preview / Full Catalog */}
         <section
           id="catalog-grid"
           ref={catalogSectionRef}
-          aria-label="کاتالوگ کامل محصولات"
+          aria-label={viewMode === 'catalog' ? 'کاتالوگ کامل محصولات' : 'محصولات منتخب'}
           className="space-y-5 pt-2"
         >
           <div className="bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="space-y-1">
-                <h2 className="text-lg sm:text-xl font-extrabold text-brand-ink">
-                  محصولات تخصصی فولاد و قله
-                </h2>
+                {viewMode === 'catalog' ? (
+                  <h1 className="text-lg sm:text-xl font-extrabold text-brand-ink">
+                    همه محصولات
+                  </h1>
+                ) : (
+                  <h2 className="text-lg sm:text-xl font-extrabold text-brand-ink">
+                    منتخب‌های فروشگاه
+                  </h2>
+                )}
                 <p className="text-xs text-brand-ink-muted tabular-nums">
-                  نمایش {filteredProducts.length} کالا از مجموعه ابزارآلات ساختمانی و تجهیزات کمپینگ
+                  {viewMode === 'catalog'
+                    ? `نمایش ${filteredProducts.length} کالا از مجموعه ابزارآلات و تجهیزات کمپینگ`
+                    : 'محصولات پرفروش و تازه‌رسیده را ببینید.'}
                 </p>
               </div>
 
+              {viewMode === 'home' ? (
+                <Link
+                  href="/products"
+                  className="inline-flex items-center gap-2 rounded-xl border border-brand-primary px-4 py-2 text-xs font-bold text-brand-primary transition-colors hover:bg-brand-primary-soft"
+                >
+                  مشاهده همه محصولات
+                  <ChevronLeft className="h-4 w-4" />
+                </Link>
+              ) : (
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
@@ -1338,8 +1257,11 @@ export default function StorefrontHomeClient({
                   <option value="discount">بیشترین تخفیف</option>
                 </select>
               </div>
+              )}
             </div>
 
+            {viewMode === 'catalog' && (
+              <>
             {/* Parent Category Filter Tabs */}
             <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
               <button
@@ -1408,9 +1330,11 @@ export default function StorefrontHomeClient({
                 ))}
               </div>
             )}
+              </>
+            )}
           </div>
 
-          {filteredProducts.length === 0 ? (
+          {productsForDisplay.length === 0 ? (
             <div className="bg-brand-surface border border-brand-border rounded-2xl p-12 text-center space-y-3">
               <p className="text-sm font-bold text-brand-ink">
                 کالایی مطابق با فیلتر یا جستجوی فعلی یافت نشد.
@@ -1418,6 +1342,10 @@ export default function StorefrontHomeClient({
               <button
                 type="button"
                 onClick={() => {
+                  if (viewMode === 'home') {
+                    router.push('/products');
+                    return;
+                  }
                   setSelectedCategorySlug('ALL');
                   setSelectedSubcategorySlug('ALL');
                   setOnlyOffers(false);
@@ -1430,7 +1358,7 @@ export default function StorefrontHomeClient({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
-              {filteredProducts.map((item) => {
+              {productsForDisplay.map((item) => {
                 const imgSrc =
                   PRODUCT_IMAGE_MAP[item.product.imageKey] || drillImg;
                 const isAvailable = item.sellableStock > 0;
