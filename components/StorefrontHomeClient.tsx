@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import Image, { StaticImageData } from 'next/image';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -42,6 +42,7 @@ import {
   type HierarchicalCategory,
 } from '../lib/catalog/storefront-data.ts';
 import type { FoundationSnapshot } from './ChapterOneWorkspace.tsx';
+import { getCatalogImageUrl } from '../lib/media/catalog-images.ts';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import type { LaunchSiteSettingsRecord } from '../lib/launch/trust-and-backup.ts';
 import {
@@ -50,19 +51,13 @@ import {
   type StorefrontCartItem,
 } from '../lib/cart/storefront-cart.ts';
 
-import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
-import authShowcaseImg from '../src/assets/images/auth_showcase_tools_camping_1797355205347.jpg';
-import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
-import tentImg from '../src/assets/images/product_alpine_expedition_tent_1796745391079.jpg';
-import laserImg from '../src/assets/images/product_laser_level_meter_1796745393826.jpg';
-import stoveImg from '../src/assets/images/product_titanium_camping_stove_1796745402291.jpg';
 
-const PRODUCT_IMAGE_MAP: Record<string, StaticImageData> = {
-  drill: drillImg,
-  tent: tentImg,
-  laser: laserImg,
-  stove: stoveImg,
-  heroBanner: heroBannerImg,
+const PRODUCT_IMAGE_MAP: Record<string, string> = {
+  drill: getCatalogImageUrl('drill'),
+  tent: getCatalogImageUrl('tent'),
+  laser: getCatalogImageUrl('laser'),
+  stove: getCatalogImageUrl('stove'),
+  heroBanner: getCatalogImageUrl('hero'),
 };
 
 const HERO_SLIDES = [
@@ -72,7 +67,7 @@ const HERO_SLIDES = [
     title: 'ابزارآلات صنعتی و تجهیزات کمپینگ',
     subtitle: 'تجهیزات کاربردی برای کارگاه، طبیعت‌گردی و صعود را پیدا کنید.',
     ctaLabel: 'مشاهده محصولات',
-    image: heroBannerImg,
+    image: getCatalogImageUrl('hero'),
     filterCategorySlug: 'ALL',
   },
   {
@@ -81,7 +76,7 @@ const HERO_SLIDES = [
     title: 'تجهیزات اکسپدیشن و کمپینگ مقاوم در ارتفاعات',
     subtitle: 'چادرهای دوپوش طوفان‌گیر، اجاق تیتانیوم فوق‌سبک و فانوس‌های ضدآب',
     ctaLabel: 'مشاهده لوازم کمپ',
-    image: authShowcaseImg,
+    image: getCatalogImageUrl('auth'),
     filterCategorySlug: 'expedition-camping-gear',
   },
 ];
@@ -945,6 +940,7 @@ export default function StorefrontHomeClient({
               alt={currentHero.title}
               fill
               priority
+              sizes="100vw"
               referrerPolicy="no-referrer"
               className="object-cover object-left"
             />
@@ -1058,7 +1054,7 @@ export default function StorefrontHomeClient({
               >
                 {specialOfferProducts.map((item) => {
                   const imgSrc =
-                    PRODUCT_IMAGE_MAP[item.product.imageKey] || drillImg;
+                    PRODUCT_IMAGE_MAP[item.product.imageKey] || getCatalogImageUrl('drill');
                   return (
                     <article
                       key={item.product.id}
@@ -1079,6 +1075,7 @@ export default function StorefrontHomeClient({
                               src={imgSrc}
                               alt={item.product.titleFa}
                               fill
+                              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 240px"
                               referrerPolicy="no-referrer"
                               className="object-cover"
                             />
@@ -1307,7 +1304,7 @@ export default function StorefrontHomeClient({
             <div className="grid grid-cols-2 gap-2.5 sm:gap-4 lg:grid-cols-3 xl:grid-cols-5">
               {productsForDisplay.map((item) => {
                 const imgSrc =
-                  PRODUCT_IMAGE_MAP[item.product.imageKey] || drillImg;
+                  PRODUCT_IMAGE_MAP[item.product.imageKey] || getCatalogImageUrl('drill');
                 const isAvailable = item.sellableStock > 0;
 
                 return (
@@ -1330,6 +1327,7 @@ export default function StorefrontHomeClient({
                             src={imgSrc}
                             alt={item.product.titleFa}
                             fill
+                            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 240px"
                             referrerPolicy="no-referrer"
                             className="object-cover"
                           />
@@ -1463,7 +1461,7 @@ export default function StorefrontHomeClient({
                 </div>
               ) : (
                 cartItems.map((c) => {
-                  const imgSrc = PRODUCT_IMAGE_MAP[c.imageKey] || drillImg;
+                  const imgSrc = PRODUCT_IMAGE_MAP[c.imageKey] || getCatalogImageUrl('drill');
                   return (
                     <div
                       key={c.variantId}
@@ -1474,6 +1472,7 @@ export default function StorefrontHomeClient({
                           src={imgSrc}
                           alt={c.titleFa}
                           fill
+                          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 240px"
                           referrerPolicy="no-referrer"
                           className="object-cover"
                         />

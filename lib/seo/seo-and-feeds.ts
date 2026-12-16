@@ -2,6 +2,8 @@
  * فصل ۹ — موتور سئو فنی، Schema.org JSON-LD، متاتگ‌های ترب و ایمالز و تولیدکننده فیدهای زنده
  */
 
+import { getCatalogImageUrl } from '../media/catalog-images.ts';
+
 export interface SeoFeedProductInput {
   id: number;
   skuBase: string;
@@ -71,16 +73,7 @@ export function escapeFeedXml(value: unknown): string {
 }
 
 export function resolveProductImagePublicPath(imageKey: string): string {
-  switch (imageKey) {
-    case 'tent':
-      return '/products/alpine-tent-preview.jpg';
-    case 'laser':
-      return '/products/laser-level-preview.jpg';
-    case 'stove':
-      return '/products/titanium-stove-preview.jpg';
-    default:
-      return '/products/cordless-drill-preview.jpg';
-  }
+  return getCatalogImageUrl(imageKey);
 }
 
 export function computeProductReviewSummary(

@@ -1,6 +1,6 @@
 'use client';
 
-import Image, { type StaticImageData } from 'next/image';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import {
@@ -19,21 +19,18 @@ import {
   Truck,
 } from 'lucide-react';
 import { formatToman } from '../lib/jalali.ts';
-import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
-import tentImg from '../src/assets/images/product_alpine_expedition_tent_1796745391079.jpg';
-import laserImg from '../src/assets/images/product_laser_level_meter_1796745393826.jpg';
-import stoveImg from '../src/assets/images/product_titanium_camping_stove_1796745402291.jpg';
 import {
   isStorefrontCartItem,
   STOREFRONT_CART_STORAGE_KEY,
   type StorefrontCartItem,
 } from '../lib/cart/storefront-cart.ts';
+import { getCatalogImageUrl } from '../lib/media/catalog-images.ts';
 
-const PRODUCT_IMAGE_MAP: Record<string, StaticImageData> = {
-  drill: drillImg,
-  tent: tentImg,
-  laser: laserImg,
-  stove: stoveImg,
+const PRODUCT_IMAGE_MAP: Record<string, string> = {
+  drill: getCatalogImageUrl('drill'),
+  tent: getCatalogImageUrl('tent'),
+  laser: getCatalogImageUrl('laser'),
+  stove: getCatalogImageUrl('stove'),
 };
 
 const CHECKOUT_ASSURANCES = [
@@ -194,11 +191,11 @@ export default function StorefrontCartPageClient() {
                 </div>
                 <ul className="divide-y divide-brand-border">
                   {items.map((item) => {
-                    const image = PRODUCT_IMAGE_MAP[item.imageKey] || drillImg;
+                    const image = PRODUCT_IMAGE_MAP[item.imageKey] || getCatalogImageUrl('drill');
                     return (
                       <li key={item.variantId} className="grid grid-cols-[72px_minmax(0,1fr)] gap-3 p-3.5 sm:grid-cols-[88px_minmax(0,1fr)] sm:gap-4 sm:p-4 md:grid-cols-[88px_minmax(0,1fr)_130px_120px_160px] md:items-center md:gap-4 md:px-5">
                         <Link href={`/products/${item.slug}`} className="relative row-span-3 aspect-square w-[72px] overflow-hidden rounded-xl bg-brand-surface-subtle sm:w-[88px] md:row-span-1" aria-label={`مشاهده ${item.titleFa}`}>
-                          <Image src={image} alt={item.titleFa} fill sizes="(max-width: 640px) 72px, 88px" className="object-cover" />
+                          <Image src={image} alt={item.titleFa} fill sizes="88px" className="object-cover" />
                         </Link>
 
                         <div className="min-w-0 self-start md:self-center">

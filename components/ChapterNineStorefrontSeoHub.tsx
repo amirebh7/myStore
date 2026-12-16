@@ -2,6 +2,7 @@
 
 import React, { useState, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import {
   Smartphone,
   Star,
@@ -562,12 +563,14 @@ export default function ChapterNineStorefrontSeoHub({
                   className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col justify-between transition-transform duration-150 hover:-translate-y-0.5"
                 >
                   <div>
-                    <div className="aspect-[4/3] w-full bg-slate-100 overflow-hidden">
-                      <img
+                    <div className="relative aspect-[4/3] w-full bg-slate-100 overflow-hidden">
+                      <Image
                         src={prod.imagePath}
                         alt={prod.titleFa}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
+                        fill
+                        sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 360px"
+                        loading="lazy"
+                        className="object-cover"
                       />
                     </div>
                     <div className="p-5 space-y-2.5">

@@ -1,5 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getBlogPostDetailBySlug } from '../../../src/db/chapter9-queries.ts';
@@ -176,11 +177,14 @@ export default async function BlogPostDetailPage({
                     href={`/products/${prod.slug}`}
                     className="flex items-center gap-4 bg-white border border-slate-200 rounded-2xl p-3.5 hover:border-blue-600 transition-colors"
                   >
-                    <img
+                    <Image
                       src={prod.imagePath}
                       alt={prod.titleFa}
-                      referrerPolicy="no-referrer"
-                      className="w-20 h-20 rounded-xl object-cover bg-slate-100 shrink-0"
+                      width={80}
+                      height={80}
+                      sizes="80px"
+                      loading="lazy"
+                      className="h-20 w-20 shrink-0 rounded-xl bg-slate-100 object-cover"
                     />
                     <div className="min-w-0 space-y-1">
                       <div className="text-xs font-bold text-slate-900 line-clamp-2">

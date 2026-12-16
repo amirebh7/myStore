@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import Image, { StaticImageData } from 'next/image';
+import Image from 'next/image';
 import Link from 'next/link';
 import { signOut, onAuthStateChanged, User } from 'firebase/auth';
 import {
@@ -21,7 +21,6 @@ import {
   KeyRound,
   UserCheck,
   HardDrive,
-  CloudUpload,
   ShieldAlert,
   FileText,
   Layers,
@@ -85,6 +84,7 @@ import ChapterSeventeenTaxShippingHub from './ChapterSeventeenTaxShippingHub.tsx
 import ChapterEighteenEcosystemHub from './ChapterEighteenEcosystemHub.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
 import FloatingSupportWidget from './FloatingSupportWidget.tsx';
+import { getCatalogImageUrl } from '../lib/media/catalog-images.ts';
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
 import type { ChapterElevenPricingSnapshot } from '../lib/pricing/currency-pricing-engine.ts';
 import type { ChapterTwelveAccountingSnapshot } from '../lib/accounting/cost-and-pricing-engine.ts';
@@ -95,17 +95,12 @@ import type { ChapterSixteenSnapshot } from '../lib/pricing/competitor-repricing
 import type { ChapterSeventeenSnapshot } from '../lib/tax-shipping/moadian-postex-engine.ts';
 import type { ChapterEighteenSnapshot } from '../lib/ecosystem/marketplace-affiliate-engine.ts';
 
-import heroBannerImg from '../src/assets/images/hero_tools_camping_banner_1796745396290.jpg';
-import drillImg from '../src/assets/images/product_cordless_impact_drill_1796745391341.jpg';
-import tentImg from '../src/assets/images/product_alpine_expedition_tent_1796745391079.jpg';
-import laserImg from '../src/assets/images/product_laser_level_meter_1796745393826.jpg';
-import stoveImg from '../src/assets/images/product_titanium_camping_stove_1796745402291.jpg';
 
-const PRODUCT_IMAGE_MAP: Record<string, StaticImageData> = {
-  drill: drillImg,
-  tent: tentImg,
-  laser: laserImg,
-  stove: stoveImg,
+const PRODUCT_IMAGE_MAP: Record<string, string> = {
+  drill: getCatalogImageUrl('drill'),
+  tent: getCatalogImageUrl('tent'),
+  laser: getCatalogImageUrl('laser'),
+  stove: getCatalogImageUrl('stove'),
 };
 
 const WORKSPACE_NAV_GROUPS = [
@@ -1020,22 +1015,12 @@ export default function ChapterOneWorkspace({
     reasonFa: string;
   } | null>(null);
 
-  // Chapter 2 Tab 3: Dual-Mode Storage (Runflare/Liara Volume + S3 Presigned URL) State
-  const [mediaTitleFa, setMediaTitleFa] = useState(
-    'کاتالوگ فنی و جدول گشتاور دریل چکشی صنعتی ۲۰۲۶'
-  );
-  const [mediaFileName, setMediaFileName] = useState(
-    'industrial-drill-torque-chart.pdf'
-  );
+  // Upload original media bytes directly to the persistent disk volume.
+  const [mediaTitleFa, setMediaTitleFa] = useState('تصویر کالای فروشگاه');
   const [mediaCategory, setMediaCategory] = useState<
     'PRODUCT_IMAGE' | 'UNBOXING_VIDEO' | 'TECHNICAL_PDF'
-  >('TECHNICAL_PDF');
-  const [storageMode, setStorageMode] = useState<
-    'LIARA_RUNFLARE_VOLUME' | 'S3_PRESIGNED'
-  >('LIARA_RUNFLARE_VOLUME');
-  const [mediaSampleContent, setMediaSampleContent] = useState(
-    'مشخصات فنی استاندارد ابزارآلات صنعتی فولاد و قله — ذخیره شده روی والیوم پایدار دیسک رانفلر و لیارا.'
-  );
+  >('PRODUCT_IMAGE');
+  const [mediaFile, setMediaFile] = useState<File | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
   // Schema Inspector Tab & Roadmap Phase Filter
@@ -1775,64 +1760,42 @@ export default function ChapterOneWorkspace({
     }
   };
 
-  // Chapter 2 Handler: Dual-Mode Upload (Runflare/Liara Persistent Volume + S3 Presigned URL)
+  // Chapter 2 Handler: validate, optimize, and store actual uploaded bytes on the mounted volume.
   const handleDualModeUpload = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!mediaFile) {
+      setActionMessage({ type: 'error', text: 'ابتدا فایل واقعی را انتخاب کنید.' });
+      return;
+    }
     setUploadingMedia(true);
     setActionMessage(null);
     try {
-      const mimeType =
-        mediaCategory === 'UNBOXING_VIDEO'
-          ? 'video/mp4'
-          : mediaCategory === 'TECHNICAL_PDF'
-          ? 'application/pdf'
-          : 'image/webp';
-      const estimatedSize =
-        mediaCategory === 'UNBOXING_VIDEO'
-          ? 36400000
-          : mediaCategory === 'TECHNICAL_PDF'
-          ? 1850000
-          : 420000;
-
+      const formData = new FormData();
+      formData.append('file', mediaFile);
+      formData.append('titleFa', mediaTitleFa);
+      formData.append('mediaCategory', mediaCategory);
       const res = await fetch('/api/bff/media', {
         method: 'POST',
+        credentials: 'include',
         headers: {
-          'Content-Type': 'application/json',
           'X-Requested-With': 'BFF-Client',
-          ...(idTokenInMemory
-            ? { Authorization: `Bearer ${idTokenInMemory}` }
-            : {}),
+          ...(idTokenInMemory ? { Authorization: `Bearer ${idTokenInMemory}` } : {}),
         },
-        body: JSON.stringify({
-          titleFa: mediaTitleFa,
-          originalFileName: mediaFileName,
-          mediaCategory,
-          storageMode,
-          mimeType,
-          sizeBytes: estimatedSize,
-          sampleContentText: mediaSampleContent,
-        }),
+        body: formData,
       });
       const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'خطا در ذخیره‌سازی رسانه.');
-      }
+      if (!res.ok || !json.ok) throw new Error(json.error || 'آپلود رسانه ناموفق بود.');
 
       setSnapshot(json.data);
+      setMediaFile(null);
       setActionMessage({
         type: 'success',
-        text:
-          storageMode === 'LIARA_RUNFLARE_VOLUME'
-            ? `فایل با موفقیت روی والیوم پایدار دیسک (رانفلر/لیارا) در مسیر ${json.createdAsset.volumePathOrS3Key} ذخیره شد.`
-            : `لینک امضاشده AWS Signature V4 (Presigned PUT URL) برای کلید ${json.createdAsset.volumePathOrS3Key} صادر و در دیتابیس ثبت شد.`,
+        text: `فایل واقعی با موفقیت روی والیوم پایدار ذخیره شد: ${json.createdAsset.volumePathOrS3Key}`,
       });
     } catch (err) {
       setActionMessage({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'خطا در آپلود فایل در موتور دوحالته.',
+        text: err instanceof Error ? err.message : 'خطا در آپلود فایل روی والیوم.',
       });
     } finally {
       setUploadingMedia(false);
@@ -2511,10 +2474,11 @@ export default function ChapterOneWorkspace({
             {/* Hero Media Column */}
             <div className="lg:col-span-5 relative min-h-[320px] lg:min-h-full rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
               <Image
-                src={heroBannerImg}
+                src={getCatalogImageUrl('hero')}
                 alt="ابزارآلات ساختمانی صنعتی و تجهیزات حرفه‌ای کمپینگ"
                 fill
                 priority
+                sizes="(max-width: 1024px) 100vw, 42vw"
                 referrerPolicy="no-referrer"
                 className="object-cover"
               />
@@ -2796,7 +2760,7 @@ export default function ChapterOneWorkspace({
               const sellable = stock ? stock.onHand - stock.reserved : 0;
               const isOutOfStock = sellable <= 0;
               const imgSrc =
-                PRODUCT_IMAGE_MAP[product.imageKey] || drillImg;
+                PRODUCT_IMAGE_MAP[product.imageKey] || getCatalogImageUrl('drill');
               const activePrice =
                 priceMode === 'B2B'
                   ? variant?.b2bPriceToman
@@ -2814,6 +2778,7 @@ export default function ChapterOneWorkspace({
                         src={imgSrc}
                         alt={product.titleFa}
                         fill
+                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 320px"
                         referrerPolicy="no-referrer"
                         className="object-cover group-hover:scale-[1.02] transition-transform duration-200"
                       />
@@ -4155,10 +4120,11 @@ export default function ChapterOneWorkspace({
                   >
                     <Image
                       src={
-                        PRODUCT_IMAGE_MAP[inspectedProduct.imageKey] || drillImg
+                        PRODUCT_IMAGE_MAP[inspectedProduct.imageKey] || getCatalogImageUrl('drill')
                       }
                       alt={inspectedProduct.titleFa}
                       fill
+                      sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 420px"
                       referrerPolicy="no-referrer"
                       className={`object-cover transition-transform duration-300 ${
                         zoomActive ? 'scale-[2.15]' : 'scale-100 hover:scale-105'
@@ -5298,151 +5264,66 @@ export default function ChapterOneWorkspace({
               {/* Upload / Presign Form */}
               <form
                 onSubmit={handleDualModeUpload}
-                className="lg:col-span-5 p-6 lg:p-8 rounded-xl border border-slate-200 bg-white space-y-5"
+                className="lg:col-span-5 p-4 sm:p-6 lg:p-8 rounded-xl border border-slate-200 bg-white space-y-5"
               >
                 <div className="space-y-1 border-b border-slate-100 pb-4">
-                  <h3 className="text-base font-bold text-slate-900">
-                    موتور آپلود دوحالته: والیوم پایدار رانفلر/لیارا + S3
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    انتخاب بین ذخیره مستقیم روی دیسک والیوم متصل به کانتینر یا
-                    صدور لینک امضاشده Presigned URL برای S3
+                  <h3 className="text-base font-bold text-slate-900">آپلود رسانه روی والیوم پایدار</h3>
+                  <p className="text-xs leading-5 text-slate-500">
+                    فایل واقعی در دیسک مونت‌شده ذخیره می‌شود؛ در دیتابیس فقط مسیر و مشخصات فایل ثبت خواهد شد. تصاویر به WebP فشرده می‌شوند.
                   </p>
                 </div>
 
-                <div className="space-y-2">
-                  <label className="block text-xs font-semibold text-slate-800">
-                    حالت ذخیره‌سازی (Storage Engine Mode)
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setStorageMode('LIARA_RUNFLARE_VOLUME')}
-                      className={`p-3 rounded-lg border text-right transition-colors ${
-                        storageMode === 'LIARA_RUNFLARE_VOLUME'
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold">
-                        <HardDrive className="w-3.5 h-3.5" />
-                        <span>والیوم پایدار رانفلر / لیارا</span>
-                      </div>
-                      <p
-                        className={`text-[11px] mt-1 ${
-                          storageMode === 'LIARA_RUNFLARE_VOLUME'
-                            ? 'text-slate-300'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        ذخیره روی دیسک مونت‌شده (/storage/uploads)
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setStorageMode('S3_PRESIGNED')}
-                      className={`p-3 rounded-lg border text-right transition-colors ${
-                        storageMode === 'S3_PRESIGNED'
-                          ? 'bg-blue-600 text-white border-blue-600'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold">
-                        <CloudUpload className="w-3.5 h-3.5" />
-                        <span>Object Storage (S3)</span>
-                      </div>
-                      <p
-                        className={`text-[11px] mt-1 ${
-                          storageMode === 'S3_PRESIGNED'
-                            ? 'text-blue-100'
-                            : 'text-slate-500'
-                        }`}
-                      >
-                        صدور Presigned URL با امضای AWS V4
-                      </p>
-                    </button>
-                  </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs leading-5 text-emerald-900">
+                  <div className="flex items-center gap-2 font-bold"><HardDrive className="h-4 w-4 shrink-0" /> ذخیره‌سازی فقط روی VOLUME_STORAGE_PATH</div>
+                  <p className="mt-1">در محیط production، مسیر باید به یک والیوم پایدار mount شده باشد.</p>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1.5">
-                    دسته‌بندی فایل فنی / چندرسانه‌ای کالا
-                  </label>
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-800">نوع فایل</label>
                   <select
                     value={mediaCategory}
-                    onChange={(e) =>
-                      setMediaCategory(
-                        e.target.value as
-                          | 'PRODUCT_IMAGE'
-                          | 'UNBOXING_VIDEO'
-                          | 'TECHNICAL_PDF'
-                      )
-                    }
-                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                    onChange={(e) => {
+                      setMediaCategory(e.target.value as 'PRODUCT_IMAGE' | 'UNBOXING_VIDEO' | 'TECHNICAL_PDF');
+                      setMediaFile(null);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-xs focus:outline-none focus:border-blue-600"
                   >
-                    <option value="TECHNICAL_PDF">
-                      کاتالوگ PDF و دفترچه راهنمای ابزار/کمپینگ
-                    </option>
-                    <option value="UNBOXING_VIDEO">
-                      ویدیوی آنباکسینگ و تست عملی ابزار (MP4)
-                    </option>
-                    <option value="PRODUCT_IMAGE">
-                      تصویر گالری زوم باکیفیت (WebP / JPG)
-                    </option>
+                    <option value="PRODUCT_IMAGE">تصویر محصول (بهینه‌سازی خودکار WebP)</option>
+                    <option value="UNBOXING_VIDEO">ویدیوی آنباکسینگ (MP4، حداکثر ۵۰ مگابایت)</option>
+                    <option value="TECHNICAL_PDF">کاتالوگ یا دفترچه (PDF، حداکثر ۲۵ مگابایت)</option>
                   </select>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      عنوان فارسی فایل
-                    </label>
-                    <input
-                      type="text"
-                      value={mediaTitleFa}
-                      onChange={(e) => setMediaTitleFa(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      نام فایل (File Name)
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={mediaFileName}
-                      onChange={(e) => setMediaFileName(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-800">عنوان فایل</label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={mediaTitleFa}
+                    onChange={(e) => setMediaTitleFa(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:border-blue-600"
+                  />
                 </div>
 
-                {storageMode === 'LIARA_RUNFLARE_VOLUME' && (
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-800 mb-1">
-                      محتوای متنی نمونه جهت نوشتن واقعی روی والیوم دیسک
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={mediaSampleContent}
-                      onChange={(e) => setMediaSampleContent(e.target.value)}
-                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-800">انتخاب فایل واقعی</label>
+                  <input
+                    type="file"
+                    required
+                    accept={mediaCategory === 'PRODUCT_IMAGE' ? 'image/jpeg,image/png,image/webp,image/avif' : mediaCategory === 'UNBOXING_VIDEO' ? 'video/mp4' : 'application/pdf'}
+                    onChange={(e) => setMediaFile(e.target.files?.[0] || null)}
+                    className="block min-h-11 w-full cursor-pointer rounded-lg border border-slate-300 bg-slate-50 p-2 text-xs file:ml-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                  />
+                  {mediaFile && <p className="mt-1 text-[11px] text-slate-500">{mediaFile.name} · {(mediaFile.size / (1024 * 1024)).toFixed(2)} مگابایت</p>}
+                </div>
 
                 <button
                   type="submit"
-                  disabled={uploadingMedia}
-                  className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-blue-600 transition-colors whitespace-nowrap shrink-0"
+                  disabled={uploadingMedia || !mediaFile}
+                  className="w-full rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {uploadingMedia
-                    ? 'در حال پردازش در موتور رسانه...'
-                    : storageMode === 'LIARA_RUNFLARE_VOLUME'
-                    ? 'ذخیره مستقیم روی والیوم پایدار (رانفلر / لیارا) و ثبت در دیتابیس'
-                    : 'تولید لینک Presigned URL (S3 Signature V4) و ثبت در دیتابیس'}
+                  {uploadingMedia ? 'در حال آپلود و بهینه‌سازی...' : 'آپلود فایل روی والیوم پایدار'}
                 </button>
               </form>
 

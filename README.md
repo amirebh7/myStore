@@ -98,6 +98,8 @@ npm install
 
 - **پایگاه داده PostgreSQL:** `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, `SQL_PASSWORD`, `SQL_ADMIN_USER`, `SQL_ADMIN_PASSWORD`
 - **ذخیره‌سازی فایل و بکاپ:** `STORAGE_MODE`, `VOLUME_STORAGE_PATH`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `BACKUP_STORAGE_PATH`, `BACKUP_ENCRYPTION_KEY`, `BACKUP_TICKET_SECRET`
+
+در production، `VOLUME_STORAGE_PATH` باید به مسیر mountشدهٔ یک والیوم **پایدار** اشاره کند (از `/tmp` یا دیسک موقت کانتینر استفاده نکنید). `npm start` شش تصویر پیش‌فرض را فقط در صورت نبودنشان، به WebP تبدیل می‌کند و به `images/` روی همان والیوم می‌برد؛ درخواست‌های سایت تصاویر را فقط از والیوم می‌خوانند. برای اجرای production از `npm start` استفاده کنید تا بررسی mount و seed اولیه انجام شود.
 - **پیامک و سرویس‌های نرخ ارز / استعلام:** `SMS_PROVIDER`, `KAVENEGAR_API_KEY`, `SMSIR_API_KEY`, `MELIPAYAMAK_TOKEN`, `FX_RATE_API_URL`, `FX_RATE_API_KEY`, `CURRENCY_API_URL`, `CURRENCY_API_KEY`, `API_IR_BASE_URL`, `API_IR_TOKEN`
 - **تلگرام، مارکت‌پلیس‌ها، اقساط، مودیان و پست:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `MARKETPLACE_WEBHOOK_SECRET`, `DIGIKALA_SELLER_API_URL`, `DIGIKALA_SELLER_API_KEY`, `BASALAM_VENDOR_API_URL`, `BASALAM_VENDOR_API_TOKEN`, `SNAPPPAY_API_URL`, `SNAPPPAY_API_KEY`, `TARA_API_URL`, `TARA_API_KEY`, `DIGIPAY_API_URL`, `DIGIPAY_API_KEY`, `BNPL_WEBHOOK_SECRET`, `MOADIAN_MEMORY_ID`, `MOADIAN_PRIVATE_KEY_PEM`, `MOADIAN_TSP_API_URL`, `POSTEX_API_URL`, `POSTEX_API_KEY`, `TIPAX_API_KEY`, `POST_IRAN_API_KEY`
 

@@ -2053,6 +2053,7 @@ export async function createDualModeMediaAsset(params: {
   mimeType: string;
   sizeBytes: number;
   sampleContentText: string;
+  fileBuffer?: Buffer;
   actorUid: string;
   ipAddress: string;
 }) {
@@ -2069,7 +2070,8 @@ export async function createDualModeMediaAsset(params: {
         mediaCategory: params.mediaCategory,
         sampleContentText:
           params.sampleContentText ||
-          `فایل ذخیره شده روی والیوم رانفلر/لیارا: ${params.titleFa}`,
+          `فایل ذخیره شده روی والیوم پایدار: ${params.titleFa}`,
+        fileBuffer: params.fileBuffer,
       });
       finalFileName = volResult.safeFileName;
       volumePathOrS3Key = volResult.volumeRelativePath;

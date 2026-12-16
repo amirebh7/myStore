@@ -1,4 +1,5 @@
 node_modules/
+.local-media/
 .next/
 coverage/
 .DS_Store

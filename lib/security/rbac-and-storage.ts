@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
+import { getMediaVolumeRoot } from '../media/volume.ts';
 
 // کلید امضای نشست BFF در حافظه سرور (بدون هاردکد کردن کلید ثابت)
 declare global {
@@ -296,6 +297,7 @@ export async function storeFileOnRunflareLiaraVolume(params: {
   originalFileName: string;
   mediaCategory: string;
   sampleContentText: string;
+  fileBuffer?: Buffer;
 }): Promise<{
   safeFileName: string;
   volumeRelativePath: string;
@@ -303,9 +305,7 @@ export async function storeFileOnRunflareLiaraVolume(params: {
   sha256Checksum: string;
   sizeBytes: number;
 }> {
-  const baseVolumeDir = path.resolve(
-    process.env.VOLUME_STORAGE_PATH || '/tmp/foolad_gholleh_volume'
-  );
+  const baseVolumeDir = getMediaVolumeRoot();
   const categorySubfolder =
     params.mediaCategory === 'UNBOXING_VIDEO'
       ? 'videos'
@@ -338,8 +338,8 @@ export async function storeFileOnRunflareLiaraVolume(params: {
     throw new Error('نام فایل نامعتبر است.');
   }
 
-  const buffer = Buffer.from(params.sampleContentText, 'utf-8');
-  await fs.writeFile(resolvedFilePath, buffer);
+  const buffer = params.fileBuffer || Buffer.from(params.sampleContentText, 'utf-8');
+  await fs.writeFile(resolvedFilePath, buffer, { flag: 'wx' });
 
   const sha256Checksum = crypto
     .createHash('sha256')

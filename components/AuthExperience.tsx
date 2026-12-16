@@ -27,11 +27,11 @@ import {
 } from 'lucide-react';
 import { signInWithPopup } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../src/lib/firebase.ts';
+import { getCatalogImageUrl } from '../lib/media/catalog-images.ts';
 import {
   normalizePersianDigits,
   validateIranianMobile,
 } from '../lib/validators/iranian-zod.ts';
-import authShowcaseImg from '../src/assets/images/auth_showcase_tools_camping_1797355205347.jpg';
 
 export type AuthMode = 'register' | 'login';
 
@@ -872,10 +872,11 @@ export default function AuthExperience({
           >
             {/* Studio Product Photography Backdrop */}
             <Image
-              src={authShowcaseImg}
+              src={getCatalogImageUrl('auth')}
               alt="تجهیزات ابزارآلات ساختمانی و لوازم کمپینگ فروشگاه فولاد و قله"
               fill
               priority
+              sizes="(max-width: 1024px) 100vw, 58vw"
               referrerPolicy="no-referrer"
               className="object-cover object-left-bottom"
             />
