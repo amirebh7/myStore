@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import RoleDashboardShell from '../../components/RoleDashboardShell.tsx';
+import ReactQueryProvider from '../../components/ReactQueryProvider.tsx';
 import type { FoundationSnapshot } from '../../components/ChapterOneWorkspace.tsx';
 import { getChapterOneFoundationSnapshot } from '../../src/db/queries.ts';
 import { getChapterTenLaunchSnapshot } from '../../src/db/chapter10-queries.ts';
@@ -98,18 +99,20 @@ export default async function DashboardPage() {
   );
 
   return (
-    <RoleDashboardShell
-      initialSnapshot={snapshot}
-      initialCategories={hierarchicalCategories}
-      initialLaunchOps={launchOps}
-      initialPricing={pricing}
-      initialAccounting={accounting}
-      initialMarketplace={marketplace}
-      initialB2bBnpl={b2bBnpl}
-      initialCrmMarketing={crmMarketing}
-      initialCompetitorRepricing={competitorRepricing}
-      initialTaxShipping={taxShipping}
-      initialEcosystem={ecosystem}
-    />
+    <ReactQueryProvider>
+      <RoleDashboardShell
+        initialSnapshot={snapshot}
+        initialCategories={hierarchicalCategories}
+        initialLaunchOps={launchOps}
+        initialPricing={pricing}
+        initialAccounting={accounting}
+        initialMarketplace={marketplace}
+        initialB2bBnpl={b2bBnpl}
+        initialCrmMarketing={crmMarketing}
+        initialCompetitorRepricing={competitorRepricing}
+        initialTaxShipping={taxShipping}
+        initialEcosystem={ecosystem}
+      />
+    </ReactQueryProvider>
   );
 }

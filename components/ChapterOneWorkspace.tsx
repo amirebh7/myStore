@@ -38,6 +38,7 @@ import {
   Award,
 } from 'lucide-react';
 import { auth } from '../src/lib/firebase.ts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   validateIranianBankCard,
   validateIranianMobile,
@@ -816,17 +817,6 @@ export default function ChapterOneWorkspace({
     () => snapshot.variants.slice(0, 6).map((v) => v.sku),
     [snapshot.variants]
   );
-  const handleReloadFoundationSnapshot = useCallback(async () => {
-    try {
-      const res = await fetch('/api/foundation');
-      const json = await res.json();
-      if (res.ok && json.ok && json.data) {
-        setSnapshot(json.data);
-      }
-    } catch {
-      // Ignore background refresh error
-    }
-  }, []);
   const [loadingDb, setLoadingDb] = useState(false);
   const [activeWorkspaceSection, setActiveWorkspaceSection] = useState('overview');
   const [actionMessage, setActionMessage] = useState<{
@@ -871,6 +861,32 @@ export default function ChapterOneWorkspace({
   // Firebase Auth User & In-Memory Token
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [idTokenInMemory, setIdTokenInMemory] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const foundationQuery = useQuery<FoundationSnapshot>({
+    queryKey: ['dashboard', 'foundation'],
+    initialData: initialSnapshot,
+    enabled: false,
+    queryFn: async () => {
+      const res = await fetch('/api/foundation', {
+        credentials: 'include',
+        headers: idTokenInMemory
+          ? { Authorization: `Bearer ${idTokenInMemory}` }
+          : undefined,
+        cache: 'no-store',
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || !json.data) {
+        throw new Error(json.error || 'دریافت تازهٔ اطلاعات پنل ناموفق بود.');
+      }
+      return json.data as FoundationSnapshot;
+    },
+  });
+
+  const refetchFoundation = foundationQuery.refetch;
+  const handleReloadFoundationSnapshot = useCallback(async () => {
+    const result = await refetchFoundation();
+    if (result.data) setSnapshot(result.data);
+  }, [refetchFoundation]);
 
   // Storefront & Chapter 3 Smart Search / Matrix Controls
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -993,6 +1009,39 @@ export default function ChapterOneWorkspace({
     'شمارش فیزیکی انبارگردانی دوره‌ای و تطبیق موجودی قفسه با بارکدخوان'
   );
   const [warehouseBusy, setWarehouseBusy] = useState<boolean>(false);
+  const warehouseMutation = useMutation({
+    mutationKey: ['warehouse', 'operation'],
+    mutationFn: async (payload: Record<string, unknown>) => {
+      const res = await fetch('/api/bff/warehouse', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+          ...(idTokenInMemory ? { Authorization: `Bearer ${idTokenInMemory}` } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'عملیات انبار ناموفق بود.');
+      }
+      return json as unknown;
+    },
+    onMutate: () => {
+      setWarehouseBusy(true);
+      setActionMessage(null);
+    },
+    onSuccess: (result) => {
+      const data = (result as { data?: FoundationSnapshot }).data;
+      if (data) {
+        setSnapshot(data);
+        queryClient.setQueryData(['dashboard', 'foundation'], data);
+      }
+    },
+    onSettled: () => setWarehouseBusy(false),
+  });
+  const mutateWarehouse = warehouseMutation.mutateAsync;
 
   // Chapter 2 Control Center Tabs
   const [activeCh2Tab, setActiveCh2Tab] = useState<
@@ -1273,33 +1322,15 @@ export default function ChapterOneWorkspace({
   // Chapter 4 Handler: Inbound Serial Scan (Stage 1: IN_STOCK)
   const executeInboundSerialScan = useCallback(
     async (serialCodeToScan: string) => {
-      setWarehouseBusy(true);
       setActionMessage(null);
       try {
-        const res = await fetch('/api/bff/warehouse', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'BFF-Client',
-            ...(idTokenInMemory
-              ? { Authorization: `Bearer ${idTokenInMemory}` }
-              : {}),
-          },
-          body: JSON.stringify({
-            action: 'SCAN_INBOUND_SERIAL',
-            serialCode: serialCodeToScan,
-            variantId: inboundVariantId,
-            warehouseId: inboundWarehouseId,
-            batchNumber: inboundBatchNo,
-            staffUserId: ch4OperatorUserId,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(json.error || 'خطا در ثبت اسکن ورود شماره سریال.');
-        }
-
-        setSnapshot(json.data);
+        const json = (await mutateWarehouse({
+          action: 'SCAN_INBOUND_SERIAL',
+          serialCode: serialCodeToScan,
+          variantId: inboundVariantId,
+          warehouseId: inboundWarehouseId,
+          batchNumber: inboundBatchNo,
+        })) as { createdSerial: { serialCode: string } };
         setPackingSerialInput(json.createdSerial.serialCode);
         setActionMessage({
           type: 'success',
@@ -1308,55 +1339,26 @@ export default function ChapterOneWorkspace({
       } catch (err) {
         setActionMessage({
           type: 'error',
-          text:
-            err instanceof Error
-              ? err.message
-              : 'خطا در اسکن ورود شماره سریال.',
+          text: err instanceof Error ? err.message : 'خطا در اسکن ورود شماره سریال.',
         });
-      } finally {
-        setWarehouseBusy(false);
       }
     },
-    [
-      idTokenInMemory,
-      inboundVariantId,
-      inboundWarehouseId,
-      inboundBatchNo,
-      ch4OperatorUserId,
-    ]
+    [mutateWarehouse, inboundVariantId, inboundWarehouseId, inboundBatchNo]
   );
 
   // Chapter 4 Handler: Packing & Warranty Binding Scan (Stage 2: SOLD_BOUND)
   const executePackingWarrantyScan = useCallback(
     async (serialCodeToBind: string) => {
-      setWarehouseBusy(true);
       setActionMessage(null);
       try {
-        const res = await fetch('/api/bff/warehouse', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Requested-With': 'BFF-Client',
-            ...(idTokenInMemory
-              ? { Authorization: `Bearer ${idTokenInMemory}` }
-              : {}),
-          },
-          body: JSON.stringify({
-            action: 'BIND_SERIAL_TO_ORDER',
-            serialCode: serialCodeToBind,
-            orderNumber: packingOrderNumber,
-            warrantyMonths: packingWarrantyMonths,
-            staffUserId: ch4OperatorUserId,
-          }),
-        });
-        const json = await res.json();
-        if (!res.ok || !json.ok) {
-          throw new Error(
-            json.error || 'خطا در اتصال سریال به فاکتور و کارت گارانتی.'
-          );
-        }
-
-        setSnapshot(json.data);
+        const json = (await mutateWarehouse({
+          action: 'BIND_SERIAL_TO_ORDER',
+          serialCode: serialCodeToBind,
+          orderNumber: packingOrderNumber,
+          warrantyMonths: packingWarrantyMonths,
+        })) as {
+          boundSerial: { serialCode: string; boundOrderNumber: string; warrantyCardCode: string };
+        };
         setActionMessage({
           type: 'success',
           text: `اسکن بسته‌بندی موفق: سریال ${json.boundSerial.serialCode} به فاکتور ${json.boundSerial.boundOrderNumber} متصل شد و کارت گارانتی دیجیتال «${json.boundSerial.warrantyCardCode}» صادر گردید.`,
@@ -1364,21 +1366,11 @@ export default function ChapterOneWorkspace({
       } catch (err) {
         setActionMessage({
           type: 'error',
-          text:
-            err instanceof Error
-              ? err.message
-              : 'خطا در اتصال سریال به فاکتور.',
+          text: err instanceof Error ? err.message : 'خطا در اتصال سریال به فاکتور.',
         });
-      } finally {
-        setWarehouseBusy(false);
       }
     },
-    [
-      idTokenInMemory,
-      packingOrderNumber,
-      packingWarrantyMonths,
-      ch4OperatorUserId,
-    ]
+    [mutateWarehouse, packingOrderNumber, packingWarrantyMonths]
   );
 
   // Chapter 4 Hardware & Simulated Burst Barcode Scanner Hook
@@ -1399,35 +1391,17 @@ export default function ChapterOneWorkspace({
   // Chapter 4 Handler: Initiate 2-Stage Inter-Warehouse Transfer (Stage 1: IN_TRANSIT)
   const handleInitiateTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
-    setWarehouseBusy(true);
     setActionMessage(null);
     try {
-      const res = await fetch('/api/bff/warehouse', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'BFF-Client',
-          ...(idTokenInMemory
-            ? { Authorization: `Bearer ${idTokenInMemory}` }
-            : {}),
-        },
-        body: JSON.stringify({
-          action: 'INITIATE_TRANSFER',
-          variantId: transferVariantId,
-          sourceWarehouseId: transferSourceWhId,
-          targetWarehouseId: transferTargetWhId,
-          quantity: transferQty,
-          serialCode: transferSerialCode.trim() || undefined,
-          reasonFa: transferReasonFa,
-          staffUserId: ch4OperatorUserId,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'خطا در صدور حواله انتقال بین‌انباری.');
-      }
-
-      setSnapshot(json.data);
+      const json = (await mutateWarehouse({
+        action: 'INITIATE_TRANSFER',
+        variantId: transferVariantId,
+        sourceWarehouseId: transferSourceWhId,
+        targetWarehouseId: transferTargetWhId,
+        quantity: transferQty,
+        serialCode: transferSerialCode.trim() || undefined,
+        reasonFa: transferReasonFa,
+      })) as { createdTransfer: { transferNumber: string } };
       setTransferSerialCode('');
       setActionMessage({
         type: 'success',
@@ -1436,42 +1410,19 @@ export default function ChapterOneWorkspace({
     } catch (err) {
       setActionMessage({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'خطا در صدور حواله انتقال بین‌انباری.',
+        text: err instanceof Error ? err.message : 'خطا در صدور حواله انتقال بین‌انباری.',
       });
-    } finally {
-      setWarehouseBusy(false);
     }
   };
 
   // Chapter 4 Handler: Confirm Receipt of Inter-Warehouse Transfer (Stage 2: COMPLETED)
   const handleReceiveTransfer = async (transferId: number) => {
-    setWarehouseBusy(true);
     setActionMessage(null);
     try {
-      const res = await fetch('/api/bff/warehouse', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'BFF-Client',
-          ...(idTokenInMemory
-            ? { Authorization: `Bearer ${idTokenInMemory}` }
-            : {}),
-        },
-        body: JSON.stringify({
-          action: 'RECEIVE_TRANSFER',
-          transferId,
-          staffUserId: ch4OperatorUserId,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'خطا در تایید دریافت حواله در انبار مقصد.');
-      }
-
-      setSnapshot(json.data);
+      const json = (await mutateWarehouse({
+        action: 'RECEIVE_TRANSFER',
+        transferId,
+      })) as { completedTransfer: { transferNumber: string } };
       setActionMessage({
         type: 'success',
         text: `دریافت حواله ${json.completedTransfer.transferNumber} در انبار مقصد تایید شد و موجودی جهت ارسال بسته واحد تجمیع گردید.`,
@@ -1479,46 +1430,23 @@ export default function ChapterOneWorkspace({
     } catch (err) {
       setActionMessage({
         type: 'error',
-        text:
-          err instanceof Error
-            ? err.message
-            : 'خطا در تایید دریافت حواله انتقال.',
+        text: err instanceof Error ? err.message : 'خطا در تایید دریافت حواله انتقال.',
       });
-    } finally {
-      setWarehouseBusy(false);
     }
   };
 
   // Chapter 4 Handler: Record Stocktaking (SURPLUS / DEFICIT) or Reorder Point Update
   const handleRecordStocktaking = async (e: React.FormEvent) => {
     e.preventDefault();
-    setWarehouseBusy(true);
     setActionMessage(null);
     try {
-      const res = await fetch('/api/bff/warehouse', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'BFF-Client',
-          ...(idTokenInMemory
-            ? { Authorization: `Bearer ${idTokenInMemory}` }
-            : {}),
-        },
-        body: JSON.stringify({
-          action: 'RECORD_STOCKTAKING',
-          stockId: stocktakingStockId,
-          adjustmentType: stocktakingType,
-          quantityOrThreshold: stocktakingAmount,
-          reasonFa: stocktakingReasonFa,
-          staffUserId: ch4OperatorUserId,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'خطا در ثبت سند انبارگردانی.');
-      }
-
-      setSnapshot(json.data);
+      const json = (await mutateWarehouse({
+        action: 'RECORD_STOCKTAKING',
+        stockId: stocktakingStockId,
+        adjustmentType: stocktakingType,
+        quantityOrThreshold: stocktakingAmount,
+        reasonFa: stocktakingReasonFa,
+      })) as { createdAdjustment: { adjustmentNumber: string } };
       setActionMessage({
         type: 'success',
         text: `سند انبارگردانی ${json.createdAdjustment.adjustmentNumber} با موفقیت در PostgreSQL ثبت شد و موجودی/نقطه سفارش به‌روز گردید.`,
@@ -1526,11 +1454,8 @@ export default function ChapterOneWorkspace({
     } catch (err) {
       setActionMessage({
         type: 'error',
-        text:
-          err instanceof Error ? err.message : 'خطا در ثبت سند انبارگردانی.',
+        text: err instanceof Error ? err.message : 'خطا در ثبت سند انبارگردانی.',
       });
-    } finally {
-      setWarehouseBusy(false);
     }
   };
 
