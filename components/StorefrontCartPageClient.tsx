@@ -25,6 +25,15 @@ import {
   type StorefrontCartItem,
 } from '../lib/cart/storefront-cart.ts';
 import { getCatalogImageUrl } from '../lib/media/catalog-images.ts';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 const PRODUCT_IMAGE_MAP: Record<string, string> = {
   drill: getCatalogImageUrl('drill'),
@@ -59,6 +68,7 @@ const CHECKOUT_ASSURANCES = [
 export default function StorefrontCartPageClient() {
   const [items, setItems] = useState<StorefrontCartItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
+  const [pendingRemovalId, setPendingRemovalId] = useState<number | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -123,9 +133,13 @@ export default function StorefrontCartPageClient() {
 
   const removeItem = (variantId: number) => {
     setItems((current) => current.filter((item) => item.variantId !== variantId));
+    setPendingRemovalId(null);
   };
 
+  const pendingRemoval = items.find((item) => item.variantId === pendingRemovalId);
+
   return (
+    <Dialog open={pendingRemovalId !== null} onOpenChange={(open) => { if (!open) setPendingRemovalId(null); }}>
     <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink">
       <header className="sticky top-0 z-20 border-b border-brand-border bg-brand-surface/95 backdrop-blur">
         <div className="mx-auto flex h-[68px] max-w-[1360px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
@@ -214,13 +228,13 @@ export default function StorefrontCartPageClient() {
                         <div className="col-start-2 flex items-center justify-between gap-2 sm:gap-3 md:col-start-auto md:justify-center">
                           <span className="text-[11px] text-brand-ink-muted md:hidden">تعداد</span>
                           <div className="inline-flex h-9 items-center gap-2 rounded-xl border border-brand-border px-2 sm:gap-3">
-                            <button type="button" onClick={() => changeQuantity(item.variantId, -1)} disabled={item.quantity <= 1} aria-label={`کاهش تعداد ${item.titleFa}`} className="flex h-7 w-7 items-center justify-center rounded-lg text-brand-ink transition-colors hover:bg-brand-surface-subtle hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-40">
+                            <Button type="button" variant="ghost" size="icon" onClick={() => changeQuantity(item.variantId, -1)} disabled={item.quantity <= 1} aria-label={`کاهش تعداد ${item.titleFa}`} className="h-7 w-7 min-h-0 rounded-lg">
                               <Minus className="h-3.5 w-3.5" />
-                            </button>
+                            </Button>
                             <span className="min-w-4 text-center text-xs font-bold tabular-nums" aria-live="polite">{item.quantity}</span>
-                            <button type="button" onClick={() => changeQuantity(item.variantId, 1)} disabled={item.quantity >= item.maxSellable} aria-label={`افزایش تعداد ${item.titleFa}`} className="flex h-7 w-7 items-center justify-center rounded-lg text-brand-ink transition-colors hover:bg-brand-surface-subtle hover:text-brand-primary disabled:cursor-not-allowed disabled:opacity-40">
+                            <Button type="button" variant="ghost" size="icon" onClick={() => changeQuantity(item.variantId, 1)} disabled={item.quantity >= item.maxSellable} aria-label={`افزایش تعداد ${item.titleFa}`} className="h-7 w-7 min-h-0 rounded-lg">
                               <Plus className="h-3.5 w-3.5" />
-                            </button>
+                            </Button>
                           </div>
                         </div>
 
@@ -228,9 +242,9 @@ export default function StorefrontCartPageClient() {
                           <span className="text-[11px] text-brand-ink-muted md:hidden">جمع این کالا</span>
                           <div className="flex items-center gap-2">
                             <span className="text-sm font-extrabold tabular-nums text-brand-primary sm:text-base">{formatToman(item.unitPriceToman * item.quantity)} <span className="text-[10px] font-medium">تومان</span></span>
-                            <button type="button" onClick={() => removeItem(item.variantId)} aria-label={`حذف ${item.titleFa} از سبد`} className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-brand-ink-muted transition-colors hover:bg-brand-danger-soft hover:text-brand-danger md:mr-1">
+                            <Button type="button" variant="ghost" size="icon" onClick={() => setPendingRemovalId(item.variantId)} aria-label={`حذف ${item.titleFa} از سبد`} className="h-8 w-8 min-h-0 rounded-lg text-brand-ink-muted hover:bg-brand-danger-soft hover:text-brand-danger md:mr-1">
                               <Trash2 className="h-4 w-4" />
-                            </button>
+                            </Button>
                           </div>
                         </div>
                       </li>
@@ -288,5 +302,20 @@ export default function StorefrontCartPageClient() {
         </div>
       </main>
     </div>
+    <DialogContent dir="rtl">
+      <DialogHeader>
+        <DialogTitle>حذف کالا از سبد؟</DialogTitle>
+        <DialogDescription>
+          {pendingRemoval
+            ? `آیا از حذف «${pendingRemoval.titleFa}» از سبد خرید مطمئن هستید؟`
+            : 'کالای انتخاب‌شده از سبد خرید حذف می‌شود.'}
+        </DialogDescription>
+      </DialogHeader>
+      <DialogFooter className="pt-2">
+        <Button variant="secondary" onClick={() => setPendingRemovalId(null)}>انصراف</Button>
+        <Button variant="destructive" onClick={() => pendingRemovalId !== null && removeItem(pendingRemovalId)}>حذف کالا</Button>
+      </DialogFooter>
+    </DialogContent>
+    </Dialog>
   );
 }

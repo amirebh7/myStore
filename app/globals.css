@@ -193,6 +193,42 @@
     padding-bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
   }
 
+  .ui-dialog-overlay[data-state='open'] {
+    animation: ui-dialog-fade-in 160ms ease-out;
+  }
+
+  .ui-dialog-overlay[data-state='closed'] {
+    animation: ui-dialog-fade-out 120ms ease-in;
+  }
+
+  .ui-dialog-content[data-state='open'] {
+    animation: ui-dialog-content-in 180ms ease-out;
+  }
+
+  .ui-dialog-content[data-state='closed'] {
+    animation: ui-dialog-content-out 120ms ease-in;
+  }
+
+  @keyframes ui-dialog-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes ui-dialog-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @keyframes ui-dialog-content-in {
+    from { opacity: 0; transform: translate(-50%, -48%) scale(0.98); }
+    to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  }
+
+  @keyframes ui-dialog-content-out {
+    from { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    to { opacity: 0; transform: translate(-50%, -48%) scale(0.98); }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

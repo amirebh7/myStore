@@ -2,6 +2,10 @@
 
 import React, { useState } from 'react';
 import { CheckCircle2, AlertCircle, Send } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Card } from '@/components/ui/card';
 
 export default function ContactInquiryForm() {
   const [customerNameFa, setCustomerNameFa] = useState('');
@@ -64,9 +68,9 @@ export default function ContactInquiryForm() {
   }
 
   return (
-    <section className="p-6 bg-slate-50 border border-slate-200 rounded-xl space-y-5">
+    <Card role="region" aria-labelledby="contact-form-title" className="space-y-5 bg-brand-surface-subtle p-5 sm:p-6">
       <div className="space-y-1">
-        <h2 className="text-lg font-bold text-slate-900">
+        <h2 id="contact-form-title" className="text-lg font-bold text-brand-ink">
           فرم ثبت پیام و درخواست پشتیبانی
         </h2>
         <p className="text-xs sm:text-sm text-slate-600">
@@ -78,56 +82,60 @@ export default function ContactInquiryForm() {
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-700">
+            <label htmlFor="contact-customer-name" className="text-xs font-medium text-brand-ink-secondary">
               نام و نام خانوادگی
             </label>
-            <input
+            <Input
+              id="contact-customer-name"
               type="text"
               required
               value={customerNameFa}
               onChange={(e) => setCustomerNameFa(e.target.value)}
               placeholder="مثال: علی رضایی"
-              className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="rounded-lg"
             />
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-700">
+            <label htmlFor="contact-customer-phone" className="text-xs font-medium text-brand-ink-secondary">
               شماره موبایل (ایران)
             </label>
-            <input
+            <Input
+              id="contact-customer-phone"
               type="tel"
               required
               dir="ltr"
               value={customerPhone}
               onChange={(e) => setCustomerPhone(e.target.value)}
               placeholder="09123456789"
-              className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 text-left"
+              className="rounded-lg text-left font-mono tabular-nums"
             />
           </div>
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-700">موضوع پیام</label>
-          <input
+          <label htmlFor="contact-subject" className="text-xs font-medium text-brand-ink-secondary">موضوع پیام</label>
+          <Input
+            id="contact-subject"
             type="text"
             required
             value={subjectFa}
             onChange={(e) => setSubjectFa(e.target.value)}
             placeholder="مثال: مشاوره خرید دریل صنعتی یا پیگیری سفارش"
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="rounded-lg"
           />
         </div>
 
         <div className="space-y-1.5">
-          <label className="text-xs font-medium text-slate-700">شرح درخواست</label>
-          <textarea
+          <label htmlFor="contact-message" className="text-xs font-medium text-brand-ink-secondary">شرح درخواست</label>
+          <Textarea
+            id="contact-message"
             required
             rows={4}
             value={messageFa}
             onChange={(e) => setMessageFa(e.target.value)}
             placeholder="جزئیات درخواست یا شماره سفارش خود را بنویسید..."
-            className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 resize-y"
+            className="min-h-28 resize-y rounded-lg"
           />
         </div>
 
@@ -148,15 +156,11 @@ export default function ContactInquiryForm() {
           </div>
         )}
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 rounded-lg transition-colors"
-        >
+        <Button type="submit" disabled={submitting} className="rounded-lg">
           <Send className="w-4 h-4" />
           <span>{submitting ? 'در حال ارسال...' : 'ارسال پیام به پشتیبانی'}</span>
-        </button>
+        </Button>
       </form>
-    </section>
+    </Card>
   );
 }
