@@ -31,6 +31,7 @@ function resolveErrorStatus(message: string): number {
 
 export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'APPROVE_TELEGRAM_PRICE');
     const marketplace = await getChapterThirteenMarketplaceSnapshot();
     return NextResponse.json(
       { ok: true, marketplace },

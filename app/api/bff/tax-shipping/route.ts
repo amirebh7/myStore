@@ -41,6 +41,7 @@ function resolveErrorStatus(message: string): number {
 
 export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'SETTLE_RMA_WALLET');
     const data = await getChapterSeventeenSnapshot();
     return NextResponse.json(
       { ok: true, data },

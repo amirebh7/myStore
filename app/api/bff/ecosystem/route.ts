@@ -40,6 +40,7 @@ function resolveErrorStatus(message: string): number {
 
 export async function GET(req: NextRequest) {
   try {
+    await requireBffStaffActor(req, 'APPROVE_B2B_PARTNER');
     const data = await getChapterEighteenSnapshot();
     return NextResponse.json(
       { ok: true, data },
