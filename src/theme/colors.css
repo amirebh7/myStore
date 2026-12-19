@@ -1,0 +1,71 @@
+/*
+ * ============================================================================
+ * فایل یونیک و مرکزی کدهای رنگی برند (Single Source of Truth Color Tokens)
+ * ============================================================================
+ * تمام صفحات و کامپوننت‌های رابط کاربری فروشگاه «فولاد و قله» از این فایل
+ * ارث‌بری می‌کنند. برای تغییر هویت بصری متناسب با برند و محصولات، کافی است
+ * مقادیر هگز (HEX) زیر را ویرایش کنید تا کل سایت به‌صورت خودکار به‌روز شود.
+ */
+
+:root {
+  /* ۱. رنگ اصلی و تاکید برند (دکمه‌های اصلی، دکمه دسته‌بندی، کارت پیشنهاد ویژه، بج تخفیف) */
+  --brand-primary: #DF1F3B;
+  --brand-primary-hover: #C21831;
+  --brand-primary-soft: #FDE8EB;
+  --brand-on-primary: #FFFFFF;
+  --brand-focus-ring: rgba(223, 31, 59, 0.18);
+
+  /* ۲. بوم پس‌زمینه و سطوح ساختاری (۶۰٪ بوم خنثی + ۳۰٪ کارت‌های روشن) */
+  --brand-canvas: #F5F6F8;
+  --brand-surface: #FFFFFF;
+  --brand-surface-subtle: #F3F4F6;
+  --brand-surface-hover: #ECEEF2;
+
+  /* ۳. بنر اصلی هیرو و کارت‌های تبلیغاتی صفحه اصلی */
+  --brand-hero-from: #1E1B4B;
+  --brand-hero-via: #312E81;
+  --brand-hero-to: #0F172A;
+  --brand-promo-warm-from: #FDE8EC;
+  --brand-promo-warm-to: #F9D2DA;
+  --brand-promo-cool-from: #E8F2FC;
+  --brand-promo-cool-to: #D4E6FA;
+
+  /* ۴. پس‌زمینه و پوشش خوانایی کارت معرفی صفحه ثبت‌نام */
+  --brand-showcase-surface: #F7F2F2;
+  --brand-showcase-scrim: rgba(255, 255, 255, 0.88);
+  --brand-showcase-scrim-mid: rgba(255, 255, 255, 0.62);
+
+  /* ۵. رنگ متن و تایپوگرافی */
+  --brand-ink: #18181B;
+  --brand-ink-secondary: #3F3F46;
+  --brand-ink-muted: #6B7280;
+
+  /* ۶. خطوط مرزی و جداکننده‌ها */
+  --brand-border: #E5E7EB;
+  --brand-border-strong: #D1D5DB;
+
+  /* ۷. نشانگرهای اسلایدر (Dots) */
+  --brand-dot-active: #DF1F3B;
+  --brand-dot-inactive: #FFFFFF;
+
+  /* ۸. رنگ‌های وضعیت معنایی (پیام موفقیت، خطا و هشدار) */
+  --brand-success: #047857;
+  --brand-success-soft: #ECFDF5;
+  --brand-success-border: #A7F3D0;
+  --brand-danger: #B91C1C;
+  --brand-danger-soft: #FEF2F2;
+  --brand-danger-border: #FECACA;
+  --brand-warning: #B45309;
+  --brand-warning-soft: #FFFBEB;
+  --brand-warning-border: #FDE68A;
+
+  /* ۹. لایه‌ها و فوتر فروشگاه */
+  --brand-overlay: rgba(24, 24, 27, 0.48);
+  --brand-shadow: 24 24 27;
+  --brand-footer: #18181B;
+  --brand-footer-surface: #27272A;
+  --brand-footer-border: #3F3F46;
+  --brand-footer-text: #F4F4F5;
+  --brand-footer-muted: #A1A1AA;
+  --brand-footer-accent: #FCA5B4;
+}
