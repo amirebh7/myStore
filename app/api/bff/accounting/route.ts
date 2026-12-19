@@ -2,7 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 import {
   generateChapterTwelveExcelReport,
   getChapterTwelveAccountingSnapshot,
@@ -16,9 +21,7 @@ import {
 } from '../../../../src/db/chapter12-queries.ts';
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
-  );
+  return extractTrustedClientIp(req);
 }
 
 function resolveErrorStatus(message: string): number {
@@ -48,23 +51,22 @@ export async function GET(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در دریافت اطلاعات موتور حسابداری فصل ۱۲.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در دریافت اطلاعات موتور حسابداری فصل ۱۲.'
+    );
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ هدر امنیتی X-Requested-With لایه BFF الزامی است.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست.',
         },
         { status: 403 }
       );
@@ -235,10 +237,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در لایه BFF موتور حسابداری فصل ۱۲.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در لایه BFF موتور حسابداری فصل ۱۲.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: resolveErrorStatus(message) }

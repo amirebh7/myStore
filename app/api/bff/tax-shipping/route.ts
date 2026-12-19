@@ -6,6 +6,10 @@ import {
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
 import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
+import {
   createCourierShipment,
   generateChapterSeventeenExcelReport,
   getChapterSeventeenSnapshot,
@@ -21,9 +25,7 @@ import {
 } from '../../../../src/db/chapter17-queries.ts';
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
-  );
+  return extractTrustedClientIp(req);
 }
 
 function resolveErrorStatus(message: string): number {
@@ -54,23 +56,22 @@ export async function GET(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در دریافت داده‌های ماژول مالیات، مودیان و ارسال پستی.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در دریافت داده‌های ماژول مالیات، مودیان و ارسال پستی.'
+    );
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ هدر امنیتی X-Requested-With لایه BFF الزامی است.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست.',
         },
         { status: 403 }
       );

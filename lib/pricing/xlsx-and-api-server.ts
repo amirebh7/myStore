@@ -135,17 +135,47 @@ function extractZipEntryUtf8(buffer: Buffer, entry: ZipEntryRecord): string {
   throw new Error('الگوریتم فشرده‌سازی فایل اکسل پشتیبانی نمی‌شود.');
 }
 
+function extractTagBlocksLinear(xml: string, tagName: string): Array<{ attrs: string; body: string }> {
+  const results: Array<{ attrs: string; body: string }> = [];
+  const openToken = `<${tagName}`;
+  const closeToken = `</${tagName}>`;
+  let cursor = 0;
+
+  while (cursor < xml.length) {
+    const start = xml.indexOf(openToken, cursor);
+    if (start < 0) break;
+    const afterName = xml[start + openToken.length];
+    if (afterName !== '>' && afterName !== ' ' && afterName !== '\t' && afterName !== '\n' && afterName !== '\r' && afterName !== '/') {
+      cursor = start + openToken.length;
+      continue;
+    }
+    const openEnd = xml.indexOf('>', start);
+    if (openEnd < 0) break;
+    if (xml[openEnd - 1] === '/') {
+      results.push({ attrs: xml.slice(start + openToken.length, openEnd - 1), body: '' });
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeStart = xml.indexOf(closeToken, openEnd + 1);
+    if (closeStart < 0) break;
+    results.push({
+      attrs: xml.slice(start + openToken.length, openEnd),
+      body: xml.slice(openEnd + 1, closeStart),
+    });
+    cursor = closeStart + closeToken.length;
+  }
+
+  return results;
+}
+
 function parseSharedStringsXml(xml: string): string[] {
   const strings: string[] = [];
-  const siRegex = /<si\b[^>]*>([\s\S]*?)<\/si>/g;
-  let match: RegExpExecArray | null;
-  while ((match = siRegex.exec(xml)) !== null) {
-    const inner = match[1];
-    const tRegex = /<t\b[^>]*>([\s\S]*?)<\/t>/g;
-    let tMatch: RegExpExecArray | null;
+  const siBlocks = extractTagBlocksLinear(xml, 'si');
+  for (const si of siBlocks) {
+    if (strings.length >= 20_000) break;
     let combined = '';
-    while ((tMatch = tRegex.exec(inner)) !== null) {
-      combined += decodeXmlEntities(tMatch[1]);
+    for (const tBlock of extractTagBlocksLinear(si.body, 't')) {
+      combined += decodeXmlEntities(tBlock.body);
     }
     strings.push(combined);
   }
@@ -154,18 +184,16 @@ function parseSharedStringsXml(xml: string): string[] {
 
 function parseWorksheetXml(xml: string, sharedStrings: string[]): string[][] {
   const matrix: string[][] = [];
-  const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
-  let rowMatch: RegExpExecArray | null;
+  const rowBlocks = extractTagBlocksLinear(xml, 'row');
 
-  while ((rowMatch = rowRegex.exec(xml)) !== null && matrix.length < 520) {
-    const rowInner = rowMatch[1];
+  for (const row of rowBlocks) {
+    if (matrix.length >= 520) break;
     const rowCells: string[] = [];
-    const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
-    let cellMatch: RegExpExecArray | null;
+    const cellBlocks = extractTagBlocksLinear(row.body, 'c');
 
-    while ((cellMatch = cellRegex.exec(rowInner)) !== null) {
-      const attrs = cellMatch[1] || '';
-      const body = cellMatch[2] || '';
+    for (const cell of cellBlocks) {
+      const attrs = cell.attrs || '';
+      const body = cell.body || '';
       const refMatch = /\br="([A-Z]+\d+)"/i.exec(attrs);
       const typeMatch = /\bt="([^"]+)"/i.exec(attrs);
       const colIdx = refMatch ? colRefToIndex(refMatch[1]) : rowCells.length;
@@ -173,11 +201,11 @@ function parseWorksheetXml(xml: string, sharedStrings: string[]): string[][] {
 
       let cellValue = '';
       if (cellType === 'inlineStr') {
-        const tMatch = /<t\b[^>]*>([\s\S]*?)<\/t>/.exec(body);
-        cellValue = tMatch ? decodeXmlEntities(tMatch[1]) : '';
+        const tBlock = extractTagBlocksLinear(body, 't')[0];
+        cellValue = tBlock ? decodeXmlEntities(tBlock.body) : '';
       } else {
-        const vMatch = /<v\b[^>]*>([\s\S]*?)<\/v>/.exec(body);
-        const rawV = vMatch ? decodeXmlEntities(vMatch[1]) : '';
+        const vBlock = extractTagBlocksLinear(body, 'v')[0];
+        const rawV = vBlock ? decodeXmlEntities(vBlock.body) : '';
         if (cellType === 's') {
           const sIdx = Number(rawV);
           cellValue = Number.isInteger(sIdx) ? sharedStrings[sIdx] || '' : '';
@@ -256,18 +284,19 @@ export async function fetchLiveCurrencyRatesFromApi(
     const timeout = setTimeout(() => controller.abort(), 5000);
     try {
       const targetUrl = new URL(safeUrl.toString());
+      const reqHeaders: Record<string, string> = {
+        Accept: 'application/json',
+      };
       if (targetUrl.hostname.includes('navasan.tech')) {
         targetUrl.searchParams.set('api_key', configuredKey);
+      } else {
+        reqHeaders.Authorization = `Bearer ${configuredKey}`;
       }
 
       const res = await fetch(targetUrl.toString(), {
         method: 'GET',
         redirect: 'error',
-        headers: {
-          Accept: 'application/json',
-          Authorization: `Bearer ${configuredKey}`,
-          'X-API-Key': configuredKey,
-        },
+        headers: reqHeaders,
         signal: controller.signal,
         cache: 'no-store',
       });

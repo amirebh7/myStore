@@ -14,7 +14,12 @@ import {
   BffAuthenticationError,
   requireBffStaffActor,
   resolveOptionalBffActorUid,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 /**
  * لایه BFF فصل ۶ — محاسبه‌گر هوشمند هزینه ارسال پست/تیپاکس (+ درصد حاشیه اضافه ادمین)،
@@ -22,13 +27,12 @@ import {
  */
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
         },
         { status: 403 }
       );
@@ -69,8 +73,7 @@ export async function POST(req: NextRequest) {
         if (!(error instanceof BffAuthenticationError && error.statusCode === 403)) throw error;
       }
     }
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
 
     if (body.action === 'CALCULATE_SHIPPING') {
       const quoteSummary = await calculateShippingQuotesForCart({
@@ -80,7 +83,7 @@ export async function POST(req: NextRequest) {
         customWidthCm: body.customWidthCm ? Number(body.customWidthCm) : undefined,
         customHeightCm: body.customHeightCm ? Number(body.customHeightCm) : undefined,
       });
-      return NextResponse.json({
+      return send({
         ok: true,
         action,
         quoteSummary,
@@ -99,7 +102,7 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      return NextResponse.json({
+      return send({
         ok: true,
         action,
         result,
@@ -128,7 +131,7 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      return NextResponse.json({
+      return send({
         ok: true,
         action,
         result,
@@ -145,7 +148,7 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      return NextResponse.json({
+      return send({
         ok: true,
         action,
         result,
@@ -181,7 +184,7 @@ export async function POST(req: NextRequest) {
         actorUid,
         ipAddress,
       });
-      return NextResponse.json({
+      return send({
         ok: true,
         action,
         result,
@@ -201,10 +204,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در سرور BFF لجستیک و درگاه شاپرکی فصل ۶.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در سرور BFF لجستیک و درگاه شاپرکی فصل ۶.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: message.includes('403') ? 403 : 400 }

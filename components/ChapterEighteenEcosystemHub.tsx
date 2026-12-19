@@ -144,7 +144,10 @@ export default function ChapterEighteenEcosystemHub({
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/bff/ecosystem', { cache: 'no-store' });
+        const res = await fetch('/api/bff/ecosystem', {
+          cache: 'no-store',
+          credentials: 'include',
+        });
         const json = (await res.json()) as {
           ok: boolean;
           data?: ChapterEighteenSnapshot;

@@ -5,16 +5,37 @@ import path from 'path';
 declare global {
   var _fgBackupMasterKey: Buffer | undefined;
   var _fgBackupTicketSecret: string | undefined;
+  var _fgConsumedBackupNonces: Map<string, number> | undefined;
 }
 
 const AES_ALGORITHM = 'aes-256-gcm';
 const IV_BYTES = 12;
 const SAFE_BACKUP_FILENAME_RE = /^[A-Za-z0-9._-]+\.fgbak\.enc$/;
+const MAX_NONCE_CACHE = 5_000;
+
+function getConsumedNonceMap(): Map<string, number> {
+  if (!global._fgConsumedBackupNonces) {
+    global._fgConsumedBackupNonces = new Map();
+  }
+  return global._fgConsumedBackupNonces;
+}
 
 function getBackupEncryptionKey(): Buffer {
   const configured = process.env.BACKUP_ENCRYPTION_KEY?.trim();
   if (configured && configured.length >= 16) {
-    return crypto.createHash('sha256').update(configured, 'utf-8').digest();
+    const derived = crypto.hkdfSync(
+      'sha256',
+      Buffer.from(configured, 'utf-8'),
+      Buffer.from('foolad-gholleh-backup-key-salt-v1', 'utf-8'),
+      Buffer.from('aes-256-gcm-encryption-key', 'utf-8'),
+      32
+    );
+    return Buffer.from(derived);
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'تنظیم متغیر BACKUP_ENCRYPTION_KEY (حداقل ۱۶ کاراکتر) در محیط production الزامی است.'
+    );
   }
   if (!global._fgBackupMasterKey) {
     global._fgBackupMasterKey = crypto.randomBytes(32);
@@ -31,10 +52,19 @@ function getBackupTicketSigningSecret(): string {
     process.env.BACKUP_ENCRYPTION_KEY?.trim() ||
     process.env.BFF_SESSION_SECRET?.trim();
   if (baseSecret && baseSecret.length >= 16) {
-    return crypto
-      .createHmac('sha256', baseSecret)
-      .update('fg-backup-download-ticket-v1')
-      .digest('hex');
+    const derived = crypto.hkdfSync(
+      'sha256',
+      Buffer.from(baseSecret, 'utf-8'),
+      Buffer.from('foolad-gholleh-backup-ticket-salt-v1', 'utf-8'),
+      Buffer.from('hmac-sha256-ticket-key', 'utf-8'),
+      32
+    );
+    return Buffer.from(derived).toString('hex');
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'تنظیم BACKUP_TICKET_SECRET یا BACKUP_ENCRYPTION_KEY در محیط production الزامی است.'
+    );
   }
   if (!global._fgBackupTicketSecret) {
     global._fgBackupTicketSecret = crypto.randomBytes(32).toString('hex');
@@ -43,9 +73,14 @@ function getBackupTicketSigningSecret(): string {
 }
 
 export function getConfinedBackupBaseDir(): string {
-  return path.resolve(
-    process.env.BACKUP_STORAGE_PATH || '/tmp/foolad_gholleh_backups'
-  );
+  const configured = process.env.BACKUP_STORAGE_PATH?.trim();
+  if (configured) {
+    return path.resolve(configured);
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('تنظیم BACKUP_STORAGE_PATH برای نگهداری امن فایل‌های بکاپ الزامی است.');
+  }
+  return path.resolve(process.cwd(), '.local-backups');
 }
 
 /**
@@ -83,7 +118,7 @@ export interface EncryptedBackupArtifact {
 }
 
 /**
- * رمزنگاری اتمیک فایل بکاپ با AES-256-GCM + محاسبه SHA-256 روی فایل نهایی و ذخیره قرنطینه‌شده روی دیسک
+ * رمزنگاری اتمیک فایل بکاپ با AES-256-GCM + AAD + مشتق‌سازی HKDF + SHA-256 و ذخیره در دایرکتوری خصوصی
  */
 export async function encryptAndStoreBackupPayload(params: {
   backupCode: string;
@@ -99,12 +134,12 @@ export async function encryptAndStoreBackupPayload(params: {
   const plaintext = Buffer.from(JSON.stringify(params.payloadObject, null, 2), 'utf-8');
 
   const cipher = crypto.createCipheriv(AES_ALGORITHM, key, iv);
+  cipher.setAAD(Buffer.from(safeCode, 'utf-8'));
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()]);
   const authTag = cipher.getAuthTag();
 
-  // ساختار فایل امن رمزنگاری‌شده با هدر متادیتا و بدنه Ciphertext
   const envelope = {
-    format: 'FOOLAD_GHOLLEH_ENCRYPTED_BACKUP_V1',
+    format: 'FOOLAD_GHOLLEH_ENCRYPTED_BACKUP_V2',
     backupCode: safeCode,
     algorithm: AES_ALGORITHM.toUpperCase(),
     createdAt: new Date().toISOString(),
@@ -121,7 +156,7 @@ export async function encryptAndStoreBackupPayload(params: {
 
   const relativeFileName = `${safeCode}.fgbak.enc`;
   const baseDir = getConfinedBackupBaseDir();
-  await fs.mkdir(baseDir, { recursive: true });
+  await fs.mkdir(baseDir, { recursive: true, mode: 0o700 });
   const targetPath = resolveConfinedBackupFilePath(relativeFileName);
   await fs.writeFile(targetPath, envelopeBuffer, { mode: 0o600 });
 
@@ -137,7 +172,7 @@ export async function encryptAndStoreBackupPayload(params: {
 }
 
 /**
- * خواندن و راستی‌آزمایی فایل رمزنگاری‌شده بکاپ از دیسک (بررسی SHA-256 + احراز اصالت GCM Auth Tag)
+ * خواندن و راستی‌آزمایی فایل رمزنگاری‌شده بکاپ از دیسک (بررسی SHA-256 + احراز اصالت GCM Auth Tag + AAD)
  */
 export async function readAndVerifyEncryptedBackupFile(params: {
   relativeFileName: string;
@@ -176,6 +211,8 @@ export async function readAndVerifyEncryptedBackupFile(params: {
 
   try {
     const parsed = JSON.parse(buffer.toString('utf-8')) as {
+      format?: string;
+      backupCode?: string;
       ivHex?: string;
       authTagHex?: string;
       ciphertextBase64?: string;
@@ -192,6 +229,9 @@ export async function readAndVerifyEncryptedBackupFile(params: {
       const ciphertext = Buffer.from(parsed.ciphertextBase64, 'base64');
 
       const decipher = crypto.createDecipheriv(AES_ALGORITHM, key, iv);
+      if (parsed.format === 'FOOLAD_GHOLLEH_ENCRYPTED_BACKUP_V2' && parsed.backupCode) {
+        decipher.setAAD(Buffer.from(parsed.backupCode, 'utf-8'));
+      }
       decipher.setAuthTag(authTag);
       const decrypted = Buffer.concat([
         decipher.update(ciphertext),
@@ -214,7 +254,7 @@ export async function readAndVerifyEncryptedBackupFile(params: {
 }
 
 /**
- * صدور و بررسی بلیت کوتاه‌مدت دانلود بکاپ با امضای HMAC-SHA256 (مختص Super Admin)
+ * صدور و بررسی بلیت یک‌بارمصرف کوتاه‌مدت دانلود بکاپ با امضای HMAC-SHA256 (مختص Super Admin)
  */
 export function signBackupDownloadTicket(params: {
   backupId: number;
@@ -229,7 +269,7 @@ export function signBackupDownloadTicket(params: {
       uid: params.actorUid,
       role: 'SUPER_ADMIN',
       exp: expMs,
-      nonce: crypto.randomBytes(8).toString('hex'),
+      nonce: crypto.randomBytes(12).toString('hex'),
     }),
     'utf-8'
   ).toString('base64url');
@@ -278,17 +318,30 @@ export function verifyBackupDownloadTicket(
       uid?: string;
       role?: string;
       exp?: number;
+      nonce?: string;
     };
 
-    if (decoded.role !== 'SUPER_ADMIN' || !decoded.uid) {
+    if (decoded.role !== 'SUPER_ADMIN' || !decoded.uid || !decoded.nonce) {
       return { valid: false, reasonFa: 'این توکن فاقد سطح دسترسی مدیرکل (Super Admin) است.' };
     }
     if (decoded.bid !== expectedBackupId) {
       return { valid: false, reasonFa: 'توکن دانلود متعلق به این شناسه بکاپ نیست.' };
     }
-    if (typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
+    const now = Date.now();
+    if (typeof decoded.exp !== 'number' || decoded.exp < now) {
       return { valid: false, reasonFa: 'مهلت اعتبار لینک دانلود بکاپ به پایان رسیده است؛ مجدداً اقدام کنید.' };
     }
+
+    const nonces = getConsumedNonceMap();
+    if (nonces.size > MAX_NONCE_CACHE) {
+      for (const [k, exp] of nonces.entries()) {
+        if (exp < now) nonces.delete(k);
+      }
+    }
+    if (nonces.has(decoded.nonce)) {
+      return { valid: false, reasonFa: 'این لینک دانلود یک‌بارمصرف قبلاً استفاده شده است.' };
+    }
+    nonces.set(decoded.nonce, decoded.exp);
 
     return { valid: true, actorUid: decoded.uid };
   } catch {

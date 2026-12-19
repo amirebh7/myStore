@@ -1309,8 +1309,18 @@ export async function ingestInboundMarketplaceOrder(params: {
     mapping && mapping.publishedPriceToman > 0
       ? mapping.publishedPriceToman
       : variant.websitePriceToman;
-  const grossAmountToman =
-    parsed.grossAmountToman ?? unitPrice * parsed.quantity;
+  const expectedGrossAmountToman = unitPrice * parsed.quantity;
+  if (
+    parsed.grossAmountToman !== undefined &&
+    (!Number.isFinite(parsed.grossAmountToman) ||
+      parsed.grossAmountToman <= 0 ||
+      Math.abs(parsed.grossAmountToman - expectedGrossAmountToman) > 1)
+  ) {
+    throw new Error(
+      `مبلغ ناخالص ارسالی (${parsed.grossAmountToman}) با قیمت مرجع سامانه (${expectedGrossAmountToman}) تطابق ندارد.`
+    );
+  }
+  const grossAmountToman = expectedGrossAmountToman;
 
   const effCommissionPercent =
     mapping?.effectiveCommissionPercent ??

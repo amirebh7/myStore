@@ -14,20 +14,25 @@ import {
   BffAuthenticationError,
   requireBffStaffActor,
   requireBffUserActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import { verifyBffSessionCookieValue } from '../../../../lib/security/rbac-and-storage.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 /**
  * لایه BFF فصل ۷ — چرخه ۵ مرحله‌ای مرجوعی کالا (RMA)، دفتر کل کیف پول داخلی و احراز هویت مقطعی api.ir
  */
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست.',
         },
         { status: 403 }
       );
@@ -35,8 +40,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const action = String(body.action || '');
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
     const customerActions = [
       'CREATE_RMA_REQUEST',
       'SUBMIT_RMA_TRACKING',
@@ -239,9 +243,31 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === 'SPEND_WALLET_ON_CART') {
+      if (!authenticatedUserId) {
+        throw new BffAuthenticationError(
+          'برای استفاده از کیف پول باید حساب کاربری معتبر و ثبت‌شده داشته باشید.',
+          401
+        );
+      }
+      const verifiedGuestCookie = verifyBffSessionCookieValue(
+        req.cookies.get('fg_guest_cart')?.value,
+        'guest_cart'
+      );
+      const requestedKey = String(body.sessionKey || '').trim();
+      const effectiveSessionKey =
+        process.env.NODE_ENV !== 'production' && requestedKey
+          ? requestedKey
+          : verifiedGuestCookie || requestedKey;
+      if (!effectiveSessionKey) {
+        return NextResponse.json(
+          { ok: false, error: 'شناسه سبد خرید معتبر ارسال نشده است.' },
+          { status: 400 }
+        );
+      }
       const result = await spendWalletBalanceOnCart({
-        userId: authenticatedUserId ?? 0,
-        sessionKey: String(body.sessionKey || 'GUEST-CART-1404-001'),
+        userId: authenticatedUserId,
+        sessionKey: effectiveSessionKey,
+        verifiedGuestSessionKey: verifiedGuestCookie,
         amountToman: Number(body.amountToman || 0),
         actorUid,
         ipAddress,
@@ -264,6 +290,12 @@ export async function POST(req: NextRequest) {
             ? 'REJECT_WITHDRAWAL'
             : 'REQUEST_WITHDRAWAL';
 
+      if (action === 'REQUEST_WALLET_WITHDRAWAL' && !authenticatedUserId) {
+        throw new BffAuthenticationError(
+          'برای ثبت درخواست برداشت از کیف پول باید وارد حساب کاربری معتبر شوید.',
+          401
+        );
+      }
       const result = await requestOrSettleWalletWithdrawal({
         mode,
         userId:
@@ -303,10 +335,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در لایه BFF مرجوعی، کیف پول و api.ir فصل ۷.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در لایه BFF مرجوعی، کیف پول و api.ir فصل ۷.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: message.includes('403') ? 403 : 400 }

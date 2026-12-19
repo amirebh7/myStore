@@ -158,6 +158,7 @@ export default function AuthExperience({
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
         },
         body: JSON.stringify({
           action: mode === 'register' ? 'REGISTER' : 'LOGIN',
@@ -301,7 +302,11 @@ export default function AuthExperience({
       const idToken = await cred.user.getIdToken();
       await fetch('/api/auth/sync', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${idToken}` },
+        credentials: 'include',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          'X-Requested-With': 'BFF-Client',
+        },
       }).catch(() => null);
 
       setAuthenticatedUser({

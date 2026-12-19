@@ -14,25 +14,23 @@ import {
   BffAuthenticationError,
   requireBffStaffActor,
   resolveOptionalBffActorUid,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
-
-function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
-  }
-  return '127.0.0.1';
-}
+import {
+  consumeRateLimit,
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 export async function POST(req: NextRequest) {
   try {
-    // ۱. بررسی هدر امنیتی لایه BFF (جلوگیری از CSRF)
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    // ۱. بررسی چندلایه هدر امنیتی لایه BFF (جلوگیری از CSRF)
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'درخواست نامعتبر؛ هدر امنیتی لایه BFF تایید نشد.',
+          error: csrf.reasonFa || 'درخواست نامعتبر؛ هدر امنیتی لایه BFF تایید نشد.',
         },
         { status: 403 }
       );
@@ -46,7 +44,19 @@ export async function POST(req: NextRequest) {
     const action = body.action === 'ADD_ITEM' || body.action === 'RESERVE_ITEM'
       ? 'ADD_OR_UPDATE_ITEM'
       : body.action;
-    const ipAddress = getClientIp(req);
+    const ipAddress = extractTrustedClientIp(req);
+    const rateCheck = consumeRateLimit({
+      bucket: 'bff-cart-ip',
+      key: ipAddress,
+      limit: 60,
+      windowMs: 60 * 1000,
+    });
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { ok: false, error: 'تعداد درخواست‌های سبد خرید بیش از حد مجاز است.' },
+        { status: 429, headers: { 'Retry-After': String(rateCheck.retryAfterSeconds) } }
+      );
+    }
     const identity = await resolveOptionalBffActorUid(req);
     const actorUid = identity.actorUid;
     let includeAdminSnapshot = identity.authSource === 'PREVIEW_CONSOLE';
@@ -79,6 +89,20 @@ export async function POST(req: NextRequest) {
       body.sessionKey,
       identity.authSource === 'PREVIEW_CONSOLE'
     );
+    if (guestCartSession.setCookieHeader && !adminCartAction) {
+      const newCartLimit = consumeRateLimit({
+        bucket: 'guest-cart-create-ip',
+        key: ipAddress,
+        limit: 15,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!newCartLimit.allowed) {
+        return NextResponse.json(
+          { ok: false, error: 'سقف ایجاد سبد خرید جدید از این IP موقتاً پر شده است.' },
+          { status: 429, headers: { 'Retry-After': String(newCartLimit.retryAfterSeconds) } }
+        );
+      }
+    }
     const sessionKey = adminCartAction ? requestedSessionKey : guestCartSession.sessionKey;
     const send = (payload: unknown) => {
       const response = NextResponse.json(payload);
@@ -206,10 +230,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در پردازش سبد خرید و صف رزرو فصل ۵.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در پردازش سبد خرید و صف رزرو فصل ۵.'
+    );
     return NextResponse.json(
       {
         ok: false,

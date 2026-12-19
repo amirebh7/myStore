@@ -193,7 +193,10 @@ export default function ChapterThirteenMarketplaceHub({
     let active = true;
     (async () => {
       try {
-        const res = await fetch('/api/bff/marketplace', { cache: 'no-store' });
+        const res = await fetch('/api/bff/marketplace', {
+          cache: 'no-store',
+          credentials: 'include',
+        });
         const data = (await res.json()) as {
           ok?: boolean;
           marketplace?: ChapterThirteenMarketplaceSnapshot;
@@ -292,7 +295,10 @@ export default function ChapterThirteenMarketplaceHub({
     setBusyAction('REFRESH');
     setFeedback(null);
     try {
-      const res = await fetch('/api/bff/marketplace', { cache: 'no-store' });
+      const res = await fetch('/api/bff/marketplace', {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       const data = (await res.json()) as {
         ok?: boolean;
         marketplace?: ChapterThirteenMarketplaceSnapshot;

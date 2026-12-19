@@ -40,6 +40,7 @@ export const users = pgTable('users', {
   email: text('email').notNull(),
   phone: text('phone'), // فرمت استاندارد 09xxxxxxxxx
   fullNameFa: text('full_name_fa'),
+  passwordHash: text('password_hash'),
   nationalCode: text('national_code'), // کد ملی ۱۰ رقمی
   shebaNumber: text('sheba_number'), // شماره شبا ۲۶ کاراکتری IR...
   roles: jsonb('roles').$type<string[]>().default(['CUSTOMER']).notNull(),

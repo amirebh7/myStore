@@ -2,7 +2,13 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  consumeRateLimit,
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 import { signBackupDownloadTicket } from '../../../../lib/launch/backup-crypto-server.ts';
 import {
   assertSuperAdminActor,
@@ -18,9 +24,7 @@ import {
 } from '../../../../src/db/chapter10-queries.ts';
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
-  );
+  return extractTrustedClientIp(req);
 }
 
 function resolveErrorStatus(message: string): number {
@@ -50,23 +54,22 @@ await requireBffStaffActor(req, 'MANAGE_SYSTEM');
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در دریافت وضعیت عملیات لانچ فصل ۱۰.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در دریافت وضعیت عملیات لانچ فصل ۱۰.'
+    );
     return NextResponse.json({ ok: false, error: message }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ هدر امنیتی X-Requested-With لایه BFF الزامی است.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست.',
         },
         { status: 403 }
       );
@@ -78,6 +81,18 @@ export async function POST(req: NextRequest) {
 
     // مسیر عمومی ثبت پیام پشتیبانی (فرم تماس با ما و ویجت شناور چت آنلاین)
     if (action === 'SUBMIT_SUPPORT_INQUIRY') {
+      const rate = consumeRateLimit({
+        bucket: 'support-inquiry-ip',
+        key: ipAddress,
+        limit: 10,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!rate.allowed) {
+        return NextResponse.json(
+          { ok: false, error: 'تعداد پیام‌های ارسالی بیش از حد مجاز است؛ لطفاً بعداً تلاش کنید.' },
+          { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+        );
+      }
       const result = await createSupportInquiry({
         payload: body.payload ?? body,
         ipAddress,
@@ -244,10 +259,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در لایه BFF عملیات لانچ فصل ۱۰.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در لایه BFF عملیات لانچ فصل ۱۰.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: resolveErrorStatus(message) }

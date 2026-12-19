@@ -12,7 +12,13 @@ import {
   BffAuthenticationError,
   requireBffStaffActor,
   resolveOptionalBffActorUid,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  consumeRateLimit,
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
 import { storefrontSeoRequestSchema } from '../../../../lib/validators/bff-input-schemas.ts';
 
@@ -21,13 +27,12 @@ import { storefrontSeoRequestSchema } from '../../../../lib/validators/bff-input
  */
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
         },
         { status: 403 }
       );
@@ -37,9 +42,22 @@ export async function POST(req: NextRequest) {
     if (!parsedBody.success) return parsedBody.response;
     const body = parsedBody.data;
     const action = body.action;
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
     const publicActions = new Set(['SUBMIT_REVIEW', 'VOTE_REVIEW_HELPFUL', 'SUBMIT_QUESTION']);
+    if (publicActions.has(action)) {
+      const pubLimit = consumeRateLimit({
+        bucket: `seo-public-${action.toLowerCase()}`,
+        key: ipAddress,
+        limit: action === 'VOTE_REVIEW_HELPFUL' ? 30 : 10,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!pubLimit.allowed) {
+        return NextResponse.json(
+          { ok: false, error: 'تعداد درخواست‌های شما بیش از حد مجاز است؛ لطفاً چند دقیقه بعد تلاش کنید.' },
+          { status: 429, headers: { 'Retry-After': String(pubLimit.retryAfterSeconds) } }
+        );
+      }
+    }
     const permissionCode = action === 'CREATE_BLOG_POST' ? 'MANAGE_SEO_BLOG' : 'MODERATE_REVIEWS_RMA';
     const actorUid = publicActions.has(action)
       ? (await resolveOptionalBffActorUid(req)).actorUid
@@ -188,10 +206,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در لایه BFF ویترین و سئوی فصل ۹.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در لایه BFF ویترین و سئوی فصل ۹.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: message.includes('403') ? 403 : 400 }

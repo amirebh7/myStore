@@ -9,15 +9,13 @@ import {
 } from '../../../../lib/catalog/storefront-data.ts';
 import {
   BffAuthenticationError,
-  resolveBffActorUid,
+  requireBffStaffActor,
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
-import { verifyBffSessionCookieValue } from '../../../../lib/security/rbac-and-storage.ts';
 import {
-  getPreviewSession,
-  hasAdminOrStaffRole,
-} from '../../../../lib/security/session-store.ts';
-import { users } from '../../../../src/db/schema.ts';
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 const createCategorySchema = z.object({
   action: z.enum(['CREATE_CATEGORY', 'UPDATE_CATEGORY']),
@@ -41,46 +39,12 @@ const deleteCategorySchema = z.object({
   slug: z.string().trim().min(2).max(60),
 });
 
-async function verifyAdminRequest(req: NextRequest): Promise<{
+async function verifyCatalogAdminRequest(req: NextRequest): Promise<{
   uid: string;
   roles: string[];
 }> {
-  const cookieVal = req.cookies.get('fg_bff_session')?.value;
-  if (process.env.NODE_ENV !== 'production' && cookieVal) {
-    const tokenId = verifyBffSessionCookieValue(cookieVal);
-    if (tokenId) {
-      const previewSess = getPreviewSession(tokenId);
-      if (previewSess && hasAdminOrStaffRole(previewSess.roles)) {
-        return { uid: previewSess.uid, roles: previewSess.roles };
-      }
-    }
-  }
-
-  const { actorUid, authSource } = await resolveBffActorUid(req, '');
-  if (!actorUid || authSource === 'PREVIEW_CONSOLE') {
-    throw new BffAuthenticationError(
-      'برای مدیریت دسته‌بندی‌ها باید با حساب مدیر وارد شوید.',
-      401
-    );
-  }
-
-  try {
-    const [dbUser] = await db
-      .select()
-      .from(users)
-      .where(eq(users.uid, actorUid))
-      .limit(1);
-    if (dbUser && hasAdminOrStaffRole(dbUser.roles)) {
-      return { uid: dbUser.uid, roles: dbUser.roles };
-    }
-  } catch {
-    // DB unavailable fallback already handled by preview session above
-  }
-
-  throw new BffAuthenticationError(
-    'حساب شما مجوز مدیریتی برای تغییر دسته‌بندی‌ها را ندارد.',
-    403
-  );
+  const staff = await requireBffStaffActor(req, 'EDIT_CATALOG');
+  return { uid: staff.actorUid, roles: staff.roles };
 }
 
 export async function GET() {
@@ -109,15 +73,15 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const requestedWith = req.headers.get('x-requested-with');
-    if (requestedWith !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
-        { ok: false, error: 'هدر امنیتی X-Requested-With الزامی است.' },
+        { ok: false, error: csrf.reasonFa || 'هدر امنیتی X-Requested-With الزامی است.' },
         { status: 403 }
       );
     }
 
-    const admin = await verifyAdminRequest(req);
+    const admin = await verifyCatalogAdminRequest(req);
     const body = await req.json();
     const deleteParsed = deleteCategorySchema.safeParse(body);
     if (deleteParsed.success) {
@@ -171,8 +135,7 @@ export async function POST(req: NextRequest) {
         entityType: 'CATEGORY',
         entityId: slug,
         diffJson: { nameFa: target.nameFa },
-        ipAddress:
-          req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1',
+        ipAddress: extractTrustedClientIp(req),
       });
       const dbCats = await db.select().from(categories);
       return NextResponse.json({
@@ -269,8 +232,7 @@ export async function POST(req: NextRequest) {
         domainType: data.domainType,
         requiresSerialTracking: data.requiresSerialTracking,
       },
-      ipAddress:
-        req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1',
+      ipAddress: extractTrustedClientIp(req),
     });
 
     const dbCats = await db.select().from(categories);

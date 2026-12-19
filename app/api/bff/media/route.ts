@@ -8,14 +8,19 @@ import {
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 export async function POST(req: NextRequest) {
   try {
-    const requestedWith = req.headers.get('x-requested-with');
-    if (requestedWith !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
-        { ok: false, error: 'هدر امنیتی X-Requested-With لایه BFF الزامی است.' },
+        { ok: false, error: csrf.reasonFa || 'هدر امنیتی X-Requested-With لایه BFF الزامی است.' },
         { status: 403 }
       );
     }
@@ -75,7 +80,7 @@ export async function POST(req: NextRequest) {
         storedName = `${fileBaseName}.${mediaCategory === 'TECHNICAL_PDF' ? 'pdf' : 'mp4'}`;
       }
 
-      const ipAddress = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+      const ipAddress = extractTrustedClientIp(req);
       const createdAsset = await createDualModeMediaAsset({
         titleFa,
         originalFileName: storedName,
@@ -104,10 +109,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : 'خطا در پردازش آپلود رسانه دوحالته.',
+        error: sanitizePublicErrorMessage(
+          error,
+          'خطا در پردازش آپلود رسانه دوحالته.'
+        ),
       },
       { status: 400 }
     );

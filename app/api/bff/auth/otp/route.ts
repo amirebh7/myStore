@@ -14,26 +14,23 @@ import {
   verifyBffSessionCookieValue,
 } from '../../../../../lib/security/rbac-and-storage.ts';
 import { sanitizePublicErrorMessage } from '../../../../../lib/security/bff-actor.ts';
+import {
+  consumeRateLimit,
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../../lib/security/request-guards.ts';
 import { readJsonRequest } from '../../../../../lib/validators/api-request.ts';
 import { otpRequestSchema } from '../../../../../lib/validators/bff-input-schemas.ts';
 
-function extractClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    return forwarded.split(',')[0].trim();
-  }
-  return '127.0.0.1';
-}
-
 export async function POST(req: NextRequest) {
   try {
-    // بررسی هدر امنیتی CSRF برای لایه BFF
-    const requestedWith = req.headers.get('x-requested-with');
-    if (requestedWith !== 'BFF-Client') {
+    // بررسی چندلایه امنیتی CSRF برای لایه BFF
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'درخواست نامعتبر: هدر امنیتی X-Requested-With لایه BFF ارسال نشده است.',
+          error: csrf.reasonFa || 'درخواست نامعتبر: هدر امنیتی X-Requested-With لایه BFF ارسال نشده است.',
         },
         { status: 403 }
       );
@@ -42,11 +39,23 @@ export async function POST(req: NextRequest) {
     const parsedBody = await readJsonRequest(req, otpRequestSchema);
     if (!parsedBody.success) return parsedBody.response;
     const body = parsedBody.data;
-    const ipAddress = extractClientIp(req);
-    const userAgent = req.headers.get('user-agent') || 'Browser-Client';
+    const ipAddress = extractTrustedClientIp(req);
+    const userAgent = (req.headers.get('user-agent') || 'Browser-Client').slice(0, 140);
     const isHttps = isHttpsRequest(req);
 
     if (body.action === 'REQUEST_OTP') {
+      const ipLimit = consumeRateLimit({
+        bucket: 'otp-request-ip',
+        key: ipAddress,
+        limit: 10,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!ipLimit.allowed) {
+        return NextResponse.json(
+          { ok: false, error: 'تعداد درخواست‌های کد تایید از این IP بیش از حد مجاز است.' },
+          { status: 429, headers: { 'Retry-After': String(ipLimit.retryAfterSeconds) } }
+        );
+      }
       const result = await requestOtpForPhone({
         rawPhone: String(body.phone || ''),
         smsProvider: body.smsProvider || 'KAVENEGAR',
@@ -74,6 +83,18 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === 'VERIFY_OTP') {
+      const verifyLimit = consumeRateLimit({
+        bucket: 'otp-verify-ip',
+        key: ipAddress,
+        limit: 20,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!verifyLimit.allowed) {
+        return NextResponse.json(
+          { ok: false, error: 'تعداد تلاش‌های تایید کد بیش از حد مجاز است.' },
+          { status: 429, headers: { 'Retry-After': String(verifyLimit.retryAfterSeconds) } }
+        );
+      }
       const verified = await verifyOtpAndCreateBffSession({
         rawPhone: String(body.phone || ''),
         rawCode: String(body.otpCode || ''),
@@ -90,7 +111,9 @@ export async function POST(req: NextRequest) {
           sessionTokenId: maskSessionTokenPreview(verified.session.sessionTokenId),
           expiresAt: verified.session.expiresAt,
           cookieFlags: isHttps
-            ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+            ? process.env.ALLOW_CROSS_SITE_COOKIES === 'true'
+              ? 'HttpOnly; Secure; SameSite=None; Partitioned'
+              : 'HttpOnly; Secure; SameSite=Lax'
             : 'HttpOnly; SameSite=Lax',
         },
       });
@@ -104,7 +127,7 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'SILENT_REFRESH') {
       const cookieVal = req.cookies.get('fg_bff_session')?.value;
-      const verifiedTokenId = verifyBffSessionCookieValue(cookieVal);
+      const verifiedTokenId = verifyBffSessionCookieValue(cookieVal, 'bff_session');
 
       if (!verifiedTokenId) {
         return NextResponse.json(
@@ -136,7 +159,7 @@ export async function POST(req: NextRequest) {
 
     if (body.action === 'LOGOUT_BFF') {
       const cookieVal = req.cookies.get('fg_bff_session')?.value;
-      const verifiedTokenId = verifyBffSessionCookieValue(cookieVal);
+      const verifiedTokenId = verifyBffSessionCookieValue(cookieVal, 'bff_session');
       if (verifiedTokenId) {
         await revokeBffSession(verifiedTokenId, ipAddress);
       }

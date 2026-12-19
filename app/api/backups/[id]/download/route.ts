@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
 import { adminAuth } from '../../../../../src/lib/firebase-admin.ts';
 import { verifyBffSessionCookieValue } from '../../../../../lib/security/rbac-and-storage.ts';
+import { sanitizePublicErrorMessage } from '../../../../../lib/security/bff-actor.ts';
 import {
   readAndVerifyEncryptedBackupFile,
   verifyBackupDownloadTicket,
@@ -40,10 +41,10 @@ async function authenticateSuperAdminForDownload(
       return {
         authorized: false,
         status: 403,
-        errorFa:
-          error instanceof Error
-            ? error.message
-            : 'دسترسی دانلود بکاپ فقط برای مدیرکل (Super Admin) مجاز است.',
+        errorFa: sanitizePublicErrorMessage(
+          error,
+          'دسترسی دانلود بکاپ فقط برای مدیرکل (Super Admin) مجاز است.'
+        ),
       };
     }
   }
@@ -60,17 +61,17 @@ async function authenticateSuperAdminForDownload(
       };
     }
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
+      const decoded = await adminAuth.verifyIdToken(token, true);
       await assertSuperAdminActor(decoded.uid);
       return { authorized: true, status: 200, actorUid: decoded.uid };
     } catch (error) {
       return {
         authorized: false,
         status: 403,
-        errorFa:
-          error instanceof Error
-            ? error.message
-            : 'دسترسی دانلود بکاپ برای این حساب کاربری مجاز نیست.',
+        errorFa: sanitizePublicErrorMessage(
+          error,
+          'دسترسی دانلود بکاپ برای این حساب کاربری مجاز نیست.'
+        ),
       };
     }
   }
@@ -78,7 +79,7 @@ async function authenticateSuperAdminForDownload(
   // ۳. بررسی کوکی HttpOnly نشست امن لایه BFF
   const cookieVal = req.cookies.get('fg_bff_session')?.value;
   if (cookieVal) {
-    const sessionTokenId = verifyBffSessionCookieValue(cookieVal);
+    const sessionTokenId = verifyBffSessionCookieValue(cookieVal, 'bff_session');
     if (!sessionTokenId) {
       return {
         authorized: false,
@@ -122,10 +123,10 @@ async function authenticateSuperAdminForDownload(
       return {
         authorized: false,
         status: 403,
-        errorFa:
-          error instanceof Error
-            ? error.message
-            : 'عدم احراز نقش مدیرکل برای دانلود نسخه پشتیبان.',
+        errorFa: sanitizePublicErrorMessage(
+          error,
+          'عدم احراز نقش مدیرکل برای دانلود نسخه پشتیبان.'
+        ),
       };
     }
   }
@@ -206,10 +207,10 @@ export async function GET(
       },
     });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در بازیابی یا دانلود فایل بکاپ رمزنگاری‌شده.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در بازیابی یا دانلود فایل بکاپ رمزنگاری‌شده.'
+    );
     const status = message.includes('قرنطینه') || message.includes('نامعتبر') ? 403 : 500;
     return NextResponse.json({ ok: false, error: message }, { status });
   }

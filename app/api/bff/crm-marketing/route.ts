@@ -7,6 +7,11 @@ import {
   sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
 import {
+  consumeRateLimit,
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
+import {
   addCrmCustomerNote,
   createCampaignLandingPage,
   generateChapterFifteenExcelReport,
@@ -23,9 +28,7 @@ import {
 } from '../../../../src/db/chapter15-queries.ts';
 
 function extractClientIp(req: NextRequest): string {
-  return (
-    req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1'
-  );
+  return extractTrustedClientIp(req);
 }
 
 function resolveErrorStatus(message: string): number {
@@ -58,10 +61,10 @@ export async function GET(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در دریافت داده‌های باشگاه مشتریان، اتوماسیون و Mini-CRM.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در دریافت داده‌های باشگاه مشتریان، اتوماسیون و Mini-CRM.'
+    );
     const status = message.includes('یافت نشد') ? 404 : 500;
     return NextResponse.json({ ok: false, error: message }, { status });
   }
@@ -69,13 +72,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ هدر امنیتی X-Requested-With لایه BFF الزامی است.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست.',
         },
         { status: 403 }
       );
@@ -84,6 +86,20 @@ export async function POST(req: NextRequest) {
     const body = (await req.json()) as Record<string, unknown>;
     const action = String(body.action || '');
     const ipAddress = extractClientIp(req);
+    if (action === 'SUBMIT_CAMPAIGN_LEAD') {
+      const rate = consumeRateLimit({
+        bucket: 'campaign-lead-ip',
+        key: ipAddress,
+        limit: 10,
+        windowMs: 10 * 60 * 1000,
+      });
+      if (!rate.allowed) {
+        return NextResponse.json(
+          { ok: false, error: 'تعداد درخواست‌های ثبت‌نام کمپین بیش از حد مجاز است.' },
+          { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+        );
+      }
+    }
     const actorUid =
       action === 'SUBMIT_CAMPAIGN_LEAD'
         ? (await resolveOptionalBffActorUid(req)).actorUid

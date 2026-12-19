@@ -155,6 +155,7 @@ export default function ChapterSeventeenTaxShippingHub({
       try {
         const res = await fetch('/api/bff/tax-shipping', {
           cache: 'no-store',
+          credentials: 'include',
         });
         const json = (await res.json()) as {
           ok: boolean;

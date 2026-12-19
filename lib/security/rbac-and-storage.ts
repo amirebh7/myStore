@@ -228,25 +228,32 @@ export function evaluateRbacAccess(params: {
 
 /**
  * امضا و بررسی توکن نشست لایه BFF (برای ذخیره در کوکی HttpOnly)
+ * همراه با تفکیک دامنه (purpose) تا کوکی سبد مهمان و کوکی نشست احراز هویت قابل جایگزینی نباشند.
  */
-export function signBffSessionToken(sessionTokenId: string): string {
+export function signBffSessionToken(
+  sessionTokenId: string,
+  purpose: 'bff_session' | 'guest_cart' = 'bff_session'
+): string {
   const secret = getBffSigningSecret();
   const signature = crypto
     .createHmac('sha256', secret)
-    .update(sessionTokenId)
+    .update(`${purpose}:${sessionTokenId}`)
     .digest('hex');
   return `${sessionTokenId}.${signature}`;
 }
 
 export function verifyBffSessionCookieValue(
-  rawCookieValue: string | undefined
+  rawCookieValue: string | undefined,
+  purpose: 'bff_session' | 'guest_cart' = 'bff_session'
 ): string | null {
   if (!rawCookieValue || !rawCookieValue.includes('.')) return null;
-  const [tokenId, providedSig] = rawCookieValue.split('.');
+  const dotIdx = rawCookieValue.lastIndexOf('.');
+  const tokenId = rawCookieValue.slice(0, dotIdx);
+  const providedSig = rawCookieValue.slice(dotIdx + 1);
   if (!tokenId || !providedSig) return null;
 
-  const expectedToken = signBffSessionToken(tokenId);
-  const expectedSig = expectedToken.split('.')[1];
+  const expectedToken = signBffSessionToken(tokenId, purpose);
+  const expectedSig = expectedToken.slice(expectedToken.lastIndexOf('.') + 1);
 
   const a = Buffer.from(providedSig);
   const b = Buffer.from(expectedSig);
@@ -275,15 +282,21 @@ export function buildBffHttpOnlyCookieHeader(
   maxAgeSeconds = 86400,
   isHttps = true
 ): string {
+  const allowCrossSite = process.env.ALLOW_CROSS_SITE_COOKIES === 'true';
   if (isHttps) {
-    return `fg_bff_session=${signedValue}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`;
+    return allowCrossSite
+      ? `fg_bff_session=${signedValue}; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=${maxAgeSeconds}`
+      : `fg_bff_session=${signedValue}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
   }
   return `fg_bff_session=${signedValue}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeSeconds}`;
 }
 
 export function buildBffClearCookieHeader(isHttps = true): string {
+  const allowCrossSite = process.env.ALLOW_CROSS_SITE_COOKIES === 'true';
   if (isHttps) {
-    return `fg_bff_session=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`;
+    return allowCrossSite
+      ? `fg_bff_session=; HttpOnly; Secure; SameSite=None; Partitioned; Path=/; Max-Age=0`
+      : `fg_bff_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`;
   }
   return `fg_bff_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
 }

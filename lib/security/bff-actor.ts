@@ -44,7 +44,7 @@ export async function resolveBffActorUid(
       throw new BffAuthenticationError('توکن احراز هویت Bearer خالی است.', 401);
     }
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
+      const decoded = await adminAuth.verifyIdToken(token, true);
       if (!decoded?.uid) {
         throw new BffAuthenticationError('توکن Firebase فاقد شناسه کاربری است.', 401);
       }
@@ -63,7 +63,7 @@ export async function resolveBffActorUid(
 
   const cookieVal = req.cookies.get('fg_bff_session')?.value;
   if (cookieVal) {
-    const sessionTokenId = verifyBffSessionCookieValue(cookieVal);
+    const sessionTokenId = verifyBffSessionCookieValue(cookieVal, 'bff_session');
     if (!sessionTokenId) {
       throw new BffAuthenticationError(
         'امضای کوکی نشست لایه BFF نامعتبر است (401 Unauthorized).',
@@ -85,7 +85,7 @@ export async function resolveBffActorUid(
       }
 
       const [u] = await db
-        .select()
+        .select({ uid: users.uid })
         .from(users)
         .where(eq(users.id, session.userId))
         .limit(1);

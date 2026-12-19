@@ -10,14 +10,19 @@ import {
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 export async function POST(req: NextRequest) {
   try {
-    const requestedWith = req.headers.get('x-requested-with');
-    if (requestedWith !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
-        { ok: false, error: 'هدر امنیتی X-Requested-With لایه BFF الزامی است.' },
+        { ok: false, error: csrf.reasonFa || 'هدر امنیتی X-Requested-With لایه BFF الزامی است.' },
         { status: 403 }
       );
     }
@@ -39,8 +44,7 @@ export async function POST(req: NextRequest) {
       await requireBffStaffActor(req, 'WAREHOUSE_STOCK_OP', Number(body.targetWarehouseId));
     }
     const actorUid = authenticatedStaff.actorUid;
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
     // Never trust the operator ID sent by the browser; use the verified session actor.
     const staffUserId = authenticatedStaff.userId ?? undefined;
 
@@ -151,10 +155,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در اجرای عملیات انبارداری فصل ۴.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در اجرای عملیات انبارداری فصل ۴.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: message.includes('403') ? 403 : 400 }

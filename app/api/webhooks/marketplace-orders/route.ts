@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { ingestInboundMarketplaceOrder } from '../../../../src/db/chapter13-queries.ts';
+import { sanitizePublicErrorMessage } from '../../../../lib/security/bff-actor.ts';
+import { extractTrustedClientIp } from '../../../../lib/security/request-guards.ts';
 
 function timingSafeCompare(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -41,8 +43,7 @@ export async function POST(req: NextRequest) {
     }
 
     const body = (await req.json()) as Record<string, unknown>;
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
 
     const result = await ingestInboundMarketplaceOrder({
       payload: body,
@@ -61,10 +62,10 @@ export async function POST(req: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطا در پردازش وب‌هوک سفارش مارکت‌پلیس.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطا در پردازش وب‌هوک سفارش مارکت‌پلیس.'
+    );
     return NextResponse.json({ ok: false, error: message }, { status: 400 });
   }
 }

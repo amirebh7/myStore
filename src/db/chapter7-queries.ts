@@ -774,9 +774,13 @@ export async function settleRmaRefundAndNotify(params: {
           .limit(1);
 
     const kyc = kycRows[0];
-    if (!kyc || !kyc.isFullyVerified) {
+    const ownerMatched =
+      Boolean(kyc) &&
+      kyc.phone === existing.customerPhone &&
+      (!existing.userId || !kyc.userId || kyc.userId === existing.userId);
+    if (!kyc || !kyc.isFullyVerified || !ownerMatched) {
       throw new Error(
-        'تسویه به کارت بانکی مسدود شد: پیش از واریز وجه مرجوعی به کارت، اجرای استعلام تطابق سه‌گانه (کارت + کد ملی + موبایل) در کنسول api.ir الزامی است.'
+        'تسویه به کارت بانکی مسدود شد: استعلام تطابق سه‌گانه معتبر و متعلق به همین خریدار در کنسول api.ir یافت نشد.'
       );
     }
     verifiedKycId = kyc.id;
@@ -954,17 +958,23 @@ export async function runJustInTimeApiIrVerification(params: {
 export async function spendWalletBalanceOnCart(params: {
   userId: number;
   sessionKey: string;
+  verifiedGuestSessionKey?: string | null;
   amountToman: number;
   actorUid: string;
   ipAddress: string;
 }) {
+  if (!Number.isSafeInteger(params.userId) || params.userId <= 0) {
+    throw new Error('شناسه کاربر معتبر برای استفاده از کیف پول یافت نشد.');
+  }
   const spendAmount = Math.round(Number(params.amountToman || 0));
   if (spendAmount <= 0) {
     throw new Error('مبلغ کسر از کیف پول باید بزرگ‌تر از صفر تومان باشد.');
   }
 
-  const cleanSessionKey =
-    normalizePersianDigits(params.sessionKey).trim() || 'GUEST-CART-1404-001';
+  const cleanSessionKey = normalizePersianDigits(params.sessionKey).trim();
+  if (!cleanSessionKey) {
+    throw new Error('شناسه سبد خرید معتبر ارسال نشده است.');
+  }
 
   const txResult = await db.transaction(async (tx) => {
     const lockedUsers = await tx.execute(
@@ -992,6 +1002,17 @@ export async function spendWalletBalanceOnCart(params: {
       throw new Error('سبد خرید انتخاب‌شده یافت نشد.');
     }
 
+    if (cart.userId !== null && cart.userId !== params.userId) {
+      throw new Error('دسترسی رد شد (403): این سبد خرید متعلق به حساب کاربری شما نیست.');
+    }
+    if (
+      cart.userId === null &&
+      process.env.NODE_ENV === 'production' &&
+      params.verifiedGuestSessionKey !== cleanSessionKey
+    ) {
+      throw new Error('دسترسی رد شد (403): مالکیت نشست سبد خرید مهمان تایید نشد.');
+    }
+
     const actualDebit = Math.min(spendAmount, Math.max(0, cart.payableToman));
     if (actualDebit <= 0) {
       throw new Error('مبلغ قابل پرداخت سبد خرید فعلی صفر است.');
@@ -1011,7 +1032,7 @@ export async function spendWalletBalanceOnCart(params: {
       })
       .where(eq(cartSessions.id, cart.id));
 
-    const txNum = `WLT-1404-${crypto.randomInt(1000, 9999)}`;
+    const txNum = `WLT-1404-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
     const [walletTx] = await tx
       .insert(walletTransactions)
       .values({
@@ -1064,7 +1085,10 @@ export async function requestOrSettleWalletWithdrawal(params: {
   ipAddress: string;
 }) {
   if (params.mode === 'REQUEST_WITHDRAWAL') {
-    const targetUserId = params.userId ?? 1;
+    if (!params.userId || !Number.isSafeInteger(params.userId) || params.userId <= 0) {
+      throw new Error('حساب کاربری معتبر برای ثبت درخواست برداشت یافت نشد.');
+    }
+    const targetUserId = params.userId;
     const amount = Math.round(Number(params.amountToman || 0));
     if (amount < 50000) {
       throw new Error('حداقل مبلغ برداشت از کیف پول ۵۰,۰۰۰ تومان است.');
@@ -1080,12 +1104,13 @@ export async function requestOrSettleWalletWithdrawal(params: {
       throw new Error(shebaCheck.reasonFa);
     }
 
-    // الزام وجود استعلام تاییدشده api.ir برای همین شماره کارت و شبا (سوال ۴۴ سند)
+    // الزام وجود استعلام تاییدشده api.ir متعلق به همین کاربر برای همین شماره کارت و شبا
     const [verifiedKyc] = await db
       .select()
       .from(apiIrVerifications)
       .where(
         and(
+          eq(apiIrVerifications.userId, targetUserId),
           eq(apiIrVerifications.cardNumber, cardCheck.normalized),
           eq(apiIrVerifications.shebaNumber, shebaCheck.normalized),
           eq(apiIrVerifications.isFullyVerified, true)
@@ -1123,8 +1148,8 @@ export async function requestOrSettleWalletWithdrawal(params: {
         .set({ walletBalanceToman: nextBal })
         .where(eq(users.id, Number(uRow.id)));
 
-      const wdrCode = `WDR-1404-${crypto.randomInt(1000, 9999)}`;
-      const txNum = `WLT-1404-${crypto.randomInt(1000, 9999)}`;
+      const wdrCode = `WDR-1404-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+      const txNum = `WLT-1404-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
       const [createdTx] = await tx
         .insert(walletTransactions)
         .values({

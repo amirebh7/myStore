@@ -9,6 +9,7 @@ import {
   requireBffStaffActor,
   sanitizePublicErrorMessage,
 } from '../../../lib/security/bff-actor.ts';
+import { verifyBffCsrfHeaders } from '../../../lib/security/request-guards.ts';
 
 export async function GET(req: NextRequest) {
   try {
@@ -41,12 +42,12 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const requestedWith = req.headers.get('x-requested-with');
-    if (requestedWith !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error: 'درخواست نامعتبر: هدر امنیتی X-Requested-With لایه BFF الزامی است.',
+          error: csrf.reasonFa || 'درخواست نامعتبر: هدر امنیتی X-Requested-With لایه BFF الزامی است.',
         },
         { status: 403 }
       );

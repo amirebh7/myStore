@@ -7,16 +7,21 @@ import {
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 import { readJsonRequest } from '../../../../lib/validators/api-request.ts';
 import { catalogRequestSchema } from '../../../../lib/validators/bff-input-schemas.ts';
 
 export async function POST(req: NextRequest) {
   try {
-    const requestedWith = req.headers.get('x-requested-with');
-    if (requestedWith !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
-        { ok: false, error: 'هدر امنیتی X-Requested-With لایه BFF الزامی است.' },
+        { ok: false, error: csrf.reasonFa || 'هدر امنیتی X-Requested-With لایه BFF الزامی است.' },
         { status: 403 }
       );
     }
@@ -25,8 +30,7 @@ export async function POST(req: NextRequest) {
     const parsedBody = await readJsonRequest(req, catalogRequestSchema);
     if (!parsedBody.success) return parsedBody.response;
     const body = parsedBody.data;
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
 
     if (body.action === 'SUBMIT_PRICE_INQUIRY') {
       const createdInquiry = await submitPriceInquiryRequest({
@@ -84,10 +88,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error:
-          error instanceof Error
-            ? error.message
-            : 'خطا در اجرای عملیات کاتالوگ فصل ۳.',
+        error: sanitizePublicErrorMessage(
+          error,
+          'خطا در اجرای عملیات کاتالوگ فصل ۳.'
+        ),
       },
       { status: 400 }
     );

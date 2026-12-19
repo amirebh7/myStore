@@ -1,4 +1,7 @@
-import dns from 'node:dns/promises';
+import {
+  assertSafePublicHttpsUrl,
+  safeHttpsGetText,
+} from '../../lib/security/ssrf-guard.ts';
 import { desc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
@@ -21,7 +24,6 @@ import {
   computeFloorAndRepriceProposal,
   csvImportSchema,
   extractCompetitorPriceFromHtml,
-  isPrivateOrReservedIp,
   manualPriceSnapshotSchema,
   parseCompetitorCsvFeed,
   POSITION_STATUS_LABELS_FA,
@@ -711,21 +713,10 @@ function buildComparisons(params: {
 }
 
 async function assertHostnameResolvesPublicIp(hostname: string) {
-  try {
-    const records = await dns.lookup(hostname, { all: true });
-    for (const rec of records) {
-      if (isPrivateOrReservedIp(rec.address)) {
-        throw new Error(
-          `درخواست مسدود شد (SSRF Guard): دامنه «${hostname}» به آدرس IP غیرعمومی (${rec.address}) اشاره می‌کند.`
-        );
-      }
-    }
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('SSRF Guard')) {
-      throw error;
-    }
-    // در دامنه‌های آزمایشی آفلاین (.example.ir) یا شبکه بسته، خطای DNS مانع ادامه کنترل‌شده نمی‌شود
+  if (hostname.toLowerCase().endsWith('.example.ir')) {
+    return;
   }
+  await assertSafePublicHttpsUrl(`https://${hostname}/`);
 }
 
 export async function getChapterSixteenSnapshot(): Promise<ChapterSixteenSnapshot> {
@@ -1137,19 +1128,17 @@ export async function scrapeCompetitorTarget(params: {
   } else {
     let liveExtracted = false;
     try {
-      const res = await fetch(urlCheck.normalizedUrl, {
-        method: 'GET',
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
+      const res = await safeHttpsGetText(urlCheck.normalizedUrl, {
+        timeoutMs: 5000,
+        maxBytes: 2 * 1024 * 1024,
         headers: {
           'User-Agent': 'FooladGholleh-PriceMonitor/1.0',
           Accept: 'text/html,application/xhtml+xml',
         },
       });
-      if (res.ok) {
-        const html = await res.text();
+      if (res.statusCode >= 200 && res.statusCode < 300) {
         const ext = extractCompetitorPriceFromHtml(
-          html,
+          res.body,
           target.priceSelectorHint
         );
         if (ext.found && ext.priceToman) {

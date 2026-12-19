@@ -26,7 +26,6 @@ export interface StoredCredentialUser {
 declare global {
   var _previewSessionsMap: Map<string, RuntimeSessionRecord> | undefined;
   var _previewUsersByKey: Map<string, StoredCredentialUser> | undefined;
-  var _claimedAdminPasscodeHash: string | undefined;
 }
 
 function getSessionMap(): Map<string, RuntimeSessionRecord> {
@@ -109,30 +108,21 @@ export function hasAdminOrStaffRole(roles: string[] | undefined | null): boolean
 
 export function isAdminConfigured(): boolean {
   return Boolean(
-    (process.env.ADMIN_ACCESS_PASSCODE &&
-      process.env.ADMIN_ACCESS_PASSCODE.trim().length >= 6) ||
-      global._claimedAdminPasscodeHash
+    process.env.ADMIN_ACCESS_PASSCODE &&
+      process.env.ADMIN_ACCESS_PASSCODE.trim().length >= 6
   );
 }
 
-export function claimFirstRunAdminPasscode(passcode: string): boolean {
-  if (isAdminConfigured()) {
-    return false;
-  }
-  global._claimedAdminPasscodeHash = hashPasswordScrypt(passcode);
-  return true;
-}
-
+/**
+ * مقایسه ثابت‌زمان رمز مدیریت از طریق هش SHA-256 تا حتی طول رمز افشا نشود.
+ * ثبت اولین رمز به‌صورت عمومی حذف شده است؛ رمز مدیریت باید فقط از طریق محیط سرور تنظیم شود.
+ */
 export function verifyAdminPasscode(passcode: string): boolean {
   const envPasscode = process.env.ADMIN_ACCESS_PASSCODE?.trim();
-  if (envPasscode && envPasscode.length >= 6) {
-    const a = Buffer.from(passcode, 'utf8');
-    const b = Buffer.from(envPasscode, 'utf8');
-    if (a.length !== b.length) return false;
-    return crypto.timingSafeEqual(a, b);
+  if (!envPasscode || envPasscode.length < 6) {
+    return false;
   }
-  if (global._claimedAdminPasscodeHash) {
-    return verifyPasswordScrypt(passcode, global._claimedAdminPasscodeHash);
-  }
-  return false;
+  const actualDigest = crypto.createHash('sha256').update(passcode, 'utf8').digest();
+  const expectedDigest = crypto.createHash('sha256').update(envPasscode, 'utf8').digest();
+  return crypto.timingSafeEqual(actualDigest, expectedDigest);
 }

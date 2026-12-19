@@ -22,12 +22,15 @@ import { parseXlsxBufferToSupplierRows } from '../../../../lib/pricing/xlsx-and-
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 function getClientIp(req: NextRequest): string {
-  const fwd = req.headers.get('x-forwarded-for');
-  if (fwd) return fwd.split(',')[0].trim();
-  return '127.0.0.1';
+  return extractTrustedClientIp(req);
 }
 
 export async function GET(req: NextRequest) {
@@ -45,10 +48,10 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        errorFa:
-          error instanceof Error
-            ? error.message
-            : 'خطا در دریافت داده‌های موتور قیمت‌گذاری ارزی.',
+        errorFa: sanitizePublicErrorMessage(
+          error,
+          'خطا در دریافت داده‌های موتور قیمت‌گذاری ارزی.'
+        ),
       },
       { status: 500 }
     );
@@ -56,12 +59,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (req.headers.get('x-requested-with') !== 'BFF-Client') {
+  const csrf = verifyBffCsrfHeaders(req);
+  if (!csrf.ok) {
     return NextResponse.json(
       {
         ok: false,
         errorFa:
-          'درخواست غیرمجاز: هدر امنیتی BFF-Client برای محافظت CSRF الزامی است.',
+          csrf.reasonFa || 'درخواست غیرمجاز: هدر امنیتی BFF-Client برای محافظت CSRF الزامی است.',
       },
       { status: 403 }
     );
@@ -298,10 +302,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const errorFa =
-      error instanceof Error
-        ? error.message
-        : 'خطا در پردازش عملیات موتور قیمت‌گذاری.';
+    const errorFa = sanitizePublicErrorMessage(
+      error,
+      'خطا در پردازش عملیات موتور قیمت‌گذاری.'
+    );
     return NextResponse.json(
       {
         ok: false,

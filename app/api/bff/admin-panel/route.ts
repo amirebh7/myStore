@@ -9,20 +9,24 @@ import {
 import {
   BffAuthenticationError,
   requireBffStaffActor,
+  sanitizePublicErrorMessage,
 } from '../../../../lib/security/bff-actor.ts';
+import {
+  extractTrustedClientIp,
+  verifyBffCsrfHeaders,
+} from '../../../../lib/security/request-guards.ts';
 
 /**
  * لایه BFF فصل ۸ — پنل ادمین فارسی، ذخیره قالب چاپ A5/A4 با فونت قابل تغییر، تغییر وضعیت گروهی بسته‌ها و خروجی واقعی Excel
  */
 export async function POST(req: NextRequest) {
   try {
-    const bffHeader = req.headers.get('x-requested-with');
-    if (bffHeader !== 'BFF-Client') {
+    const csrf = verifyBffCsrfHeaders(req);
+    if (!csrf.ok) {
       return NextResponse.json(
         {
           ok: false,
-          error:
-            'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
+          error: csrf.reasonFa || 'دسترسی مستقیم مجاز نیست؛ درخواست باید از طریق لایه BFF ارسال شود.',
         },
         { status: 403 }
       );
@@ -31,8 +35,7 @@ export async function POST(req: NextRequest) {
     const { actorUid } = await requireBffStaffActor(req, 'MANAGE_SYSTEM');
     const body = await req.json();
     const action = String(body.action || '');
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
 
     if (action === 'SAVE_PRINT_TEMPLATE') {
       const templateKey =
@@ -163,10 +166,10 @@ export async function POST(req: NextRequest) {
         { status: error.statusCode }
       );
     }
-    const message =
-      error instanceof Error
-        ? error.message
-        : 'خطای داخلی در لایه BFF پنل مدیریت فصل ۸.';
+    const message = sanitizePublicErrorMessage(
+      error,
+      'خطای داخلی در لایه BFF پنل مدیریت فصل ۸.'
+    );
     return NextResponse.json(
       { ok: false, error: message },
       { status: message.includes('403') ? 403 : 400 }

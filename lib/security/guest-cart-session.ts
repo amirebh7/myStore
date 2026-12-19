@@ -20,7 +20,7 @@ export function resolveGuestCartSession(
   }
 
   const cookieValue = req.cookies.get(GUEST_CART_COOKIE)?.value;
-  const verified = verifyBffSessionCookieValue(cookieValue);
+  const verified = verifyBffSessionCookieValue(cookieValue, 'guest_cart');
   if (verified && /^GUEST-CART-[a-f0-9-]{36}$/.test(verified)) {
     return { sessionKey: verified };
   }
@@ -29,6 +29,6 @@ export function resolveGuestCartSession(
   const secure = isHttpsRequest(req) ? '; Secure' : '';
   return {
     sessionKey,
-    setCookieHeader: `${GUEST_CART_COOKIE}=${signBffSessionToken(sessionKey)}; Path=/; Max-Age=${GUEST_CART_MAX_AGE}; HttpOnly; SameSite=Lax${secure}`,
+    setCookieHeader: `${GUEST_CART_COOKIE}=${signBffSessionToken(sessionKey, 'guest_cart')}; Path=/; Max-Age=${GUEST_CART_MAX_AGE}; HttpOnly; SameSite=Lax${secure}`,
   };
 }

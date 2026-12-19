@@ -2052,20 +2052,41 @@ export async function confirmBnplWebhookCallback(params: {
     throw new Error(`تراکنش اعتباری ${txCode} یافت نشد.`);
   }
 
-  if (tx.status === 'SETTLED' && statusInput === 'SETTLED') {
+  const allowedStatuses = new Set(['PENDING_GATEWAY', 'APPROVED_ACTIVE', 'SETTLED', 'CANCELLED']);
+  if (!allowedStatuses.has(statusInput)) {
+    throw new Error('وضعیت ارسالی در وب‌هوک درگاه اقساطی معتبر نیست.');
+  }
+
+  const expectedAmount = tx.totalAmountToman;
+  if (body.amountToman !== undefined) {
+    const incomingAmount = Number(body.amountToman);
+    if (!Number.isFinite(incomingAmount) || Math.round(incomingAmount) !== expectedAmount) {
+      throw new Error('مبلغ اعلام‌شده در وب‌هوک با مبلغ مرجع تراکنش مطابقت ندارد.');
+    }
+  }
+
+  if (tx.status === statusInput) {
     return {
       deduplicated: true,
       transaction: tx,
-      messageFa: `تراکنش ${tx.txCode} قبلاً نهایی و تسویه شده بود.`,
+      messageFa: `تراکنش ${tx.txCode} پیش‌تر در وضعیت ${tx.status} ثبت شده بود.`,
     };
   }
 
-  tx.status =
-    statusInput === 'SETTLED'
-      ? 'SETTLED'
-      : statusInput === 'CANCELLED'
-        ? 'CANCELLED'
-        : 'APPROVED_ACTIVE';
+  const ALLOWED_TRANSITIONS: Record<string, string[]> = {
+    PENDING_GATEWAY: ['APPROVED_ACTIVE', 'CANCELLED'],
+    APPROVED_ACTIVE: ['SETTLED', 'CANCELLED'],
+    SETTLED: [],
+    CANCELLED: [],
+  };
+  const permittedNext = ALLOWED_TRANSITIONS[tx.status] || [];
+  if (!permittedNext.includes(statusInput)) {
+    throw new Error(
+      `انتقال وضعیت غیرمجاز از ${tx.status} به ${statusInput} برای تراکنش ${tx.txCode}.`
+    );
+  }
+
+  tx.status = statusInput as typeof tx.status;
   if (gatewayRefCode) {
     tx.gatewayRefCode = gatewayRefCode;
   }

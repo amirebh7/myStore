@@ -1114,8 +1114,10 @@ export default function ChapterOneWorkspace({
           setIdTokenInMemory(token);
           await fetch('/api/auth/sync', {
             method: 'POST',
+            credentials: 'include',
             headers: {
               Authorization: `Bearer ${token}`,
+              'X-Requested-With': 'BFF-Client',
             },
           });
         } catch (err) {

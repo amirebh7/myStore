@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  isBlockedHostnameLiteral,
+  isPrivateOrReservedIp as guardIsPrivateOrReservedIp,
+} from '../security/ssrf-guard.ts';
 
 export type CompetitorSourceChannel =
   | 'TOROB'
@@ -179,53 +183,10 @@ const DEFAULT_AGGREGATOR_DOMAINS = [
 ];
 
 /**
- * تشخیص آدرس‌های IP خصوصی، حلقه بازگشت و متادیتای ابری برای جلوگیری کامل از SSRF
+ * تشخیص آدرس‌های IP خصوصی، حلقه بازگشت و متادیتای ابری با استفاده از ماژول مرکزی SSRF Guard
  */
 export function isPrivateOrReservedIp(ipOrHost: string): boolean {
-  const clean = ipOrHost.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    clean === 'localhost' ||
-    clean === '0.0.0.0' ||
-    clean === '::1' ||
-    clean === '::' ||
-    clean.endsWith('.local') ||
-    clean.endsWith('.internal') ||
-    clean.endsWith('.localhost')
-  ) {
-    return true;
-  }
-
-  // IPv4 literal check
-  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean);
-  if (ipv4Match) {
-    const a = Number(ipv4Match[1]);
-    const b = Number(ipv4Match[2]);
-    const c = Number(ipv4Match[3]);
-    const d = Number(ipv4Match[4]);
-    if (a > 255 || b > 255 || c > 255 || d > 255) return true;
-    if (a === 127) return true; // Loopback 127.0.0.0/8
-    if (a === 10) return true; // Private 10.0.0.0/8
-    if (a === 172 && b >= 16 && b <= 31) return true; // Private 172.16.0.0/12
-    if (a === 192 && b === 168) return true; // Private 192.168.0.0/16
-    if (a === 169 && b === 254) return true; // Cloud metadata / link-local 169.254.0.0/16
-    if (a === 0) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  }
-
-  // IPv6 ULA / link-local / mapped IPv4
-  if (
-    clean.startsWith('fc') ||
-    clean.startsWith('fd') ||
-    clean.startsWith('fe80') ||
-    clean.startsWith('::ffff:127.') ||
-    clean.startsWith('::ffff:10.') ||
-    clean.startsWith('::ffff:192.168.') ||
-    clean.startsWith('::ffff:169.254.')
-  ) {
-    return true;
-  }
-
-  return false;
+  return isBlockedHostnameLiteral(ipOrHost) || guardIsPrivateOrReservedIp(ipOrHost);
 }
 
 /**
@@ -252,10 +213,10 @@ export function validateCompetitorTargetUrl(params: {
     };
   }
 
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+  if (parsed.protocol !== 'https:') {
     return {
       valid: false,
-      reasonFa: 'فقط پروتکل‌های وب (https یا http) مجاز هستند.',
+      reasonFa: 'فقط پروتکل امن HTTPS برای پایش قیمت مجاز است.',
     };
   }
 
@@ -266,7 +227,7 @@ export function validateCompetitorTargetUrl(params: {
     };
   }
 
-  if (parsed.port && parsed.port !== '443' && parsed.port !== '80') {
+  if (parsed.port && parsed.port !== '443') {
     return {
       valid: false,
       reasonFa: 'پورت‌های غیرمتعارف شبکه برای اسکرپ قیمت مسدود هستند.',

@@ -98,7 +98,6 @@ export default function RoleDashboardShell({
 }: RoleDashboardShellProps) {
   const [loadingSession, setLoadingSession] = useState(true);
   const [user, setUser] = useState<DashboardUser | null>(null);
-  const [adminPasscodeConfigured, setAdminPasscodeConfigured] = useState(false);
 
   // Admin Passcode Setup / Login State
   const [adminPasscodeInput, setAdminPasscodeInput] = useState('');
@@ -159,7 +158,6 @@ export default function RoleDashboardShell({
     try {
       const res = await fetch('/api/auth/session', { credentials: 'include' });
       const json = await res.json();
-      setAdminPasscodeConfigured(Boolean(json?.adminPasscodeConfigured));
       if (json?.authenticated && json.user) {
         setUser(json.user);
         setProfileName(json.user.fullNameFa || '');
@@ -181,7 +179,6 @@ export default function RoleDashboardShell({
         const res = await fetch('/api/auth/session', { credentials: 'include' });
         const json = await res.json();
         if (!active) return;
-        setAdminPasscodeConfigured(Boolean(json?.adminPasscodeConfigured));
         if (json?.authenticated && json.user) {
           setUser(json.user);
           setProfileName(json.user.fullNameFa || '');
@@ -236,7 +233,10 @@ export default function RoleDashboardShell({
       const res = await fetch('/api/auth/session', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
         body: JSON.stringify({
           action: 'CLAIM_OR_VERIFY_ADMIN',
           passcode: adminPasscodeInput,
@@ -268,7 +268,10 @@ export default function RoleDashboardShell({
       const syncRes = await fetch('/api/auth/sync', {
         method: 'POST',
         credentials: 'include',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'X-Requested-With': 'BFF-Client',
+        },
       });
       const syncJson = await syncRes.json();
       if (!syncRes.ok || !syncJson.ok) {
@@ -289,7 +292,10 @@ export default function RoleDashboardShell({
     await fetch('/api/auth/session', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'BFF-Client',
+      },
       body: JSON.stringify({ action: 'LOGOUT' }),
     }).catch(() => null);
     await signOut(auth).catch(() => null);
@@ -577,9 +583,7 @@ export default function RoleDashboardShell({
                   ورود مدیران و اپراتورها
                 </h2>
                 <p className="text-xs sm:text-sm text-brand-ink-muted leading-relaxed">
-                  {adminPasscodeConfigured
-                    ? 'برای دسترسی به مدیریت دسته‌بندی‌ها، انبارها و پنل ادمین با رمز مدیریت یا حساب گوگل وارد شوید.'
-                    : 'رمز عبور اولیه پنل مدیریت را تنظیم کنید تا دسترسی مدیریت دسته‌بندی‌ها و انبارها فعال شود.'}
+                  برای دسترسی به مدیریت دسته‌بندی‌ها، انبارها و پنل ادمین با رمز مدیریت تنظیم‌شده در سرور یا حساب گوگل وارد شوید.
                 </p>
               </div>
 
@@ -609,11 +613,7 @@ export default function RoleDashboardShell({
                     minLength={6}
                     value={adminPasscodeInput}
                     onChange={(e) => setAdminPasscodeInput(e.target.value)}
-                    placeholder={
-                      adminPasscodeConfigured
-                        ? 'رمز عبور پنل مدیریت'
-                        : 'تعیین رمز عبور اولیه مدیر (حداقل ۶ کاراکتر)'
-                    }
+                    placeholder="رمز عبور پنل مدیریت"
                     className="w-full h-full px-3 bg-transparent text-xs sm:text-sm focus:outline-none"
                   />
                 </div>
@@ -622,11 +622,7 @@ export default function RoleDashboardShell({
                   disabled={authBusy}
                   className="w-full h-11 rounded-xl bg-brand-ink hover:opacity-90 text-brand-on-primary font-bold text-sm transition-opacity cursor-pointer disabled:opacity-60"
                 >
-                  {authBusy
-                    ? 'در حال بررسی...'
-                    : adminPasscodeConfigured
-                    ? 'ورود به پنل مدیریت'
-                    : 'ثبت رمز اولیه و ورود به پنل مدیریت'}
+                  {authBusy ? 'در حال بررسی...' : 'ورود به پنل مدیریت'}
                 </button>
               </form>
 

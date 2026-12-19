@@ -8,8 +8,26 @@ import {
   validateIranianSheba,
 } from '../../../../lib/validators/iranian-zod.ts';
 
+import {
+  consumeRateLimit,
+  extractTrustedClientIp,
+} from '../../../../lib/security/request-guards.ts';
+
 export async function POST(req: NextRequest) {
   try {
+    const ipAddress = extractTrustedClientIp(req);
+    const rate = consumeRateLimit({
+      bucket: 'validators-verify-ip',
+      key: ipAddress,
+      limit: 60,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { ok: false, error: 'تعداد درخواست‌های اعتبارسنجی بیش از حد مجاز است.' },
+        { status: 429, headers: { 'Retry-After': String(rate.retryAfterSeconds) } }
+      );
+    }
     const payload = await req.json();
 
     const nationalCodeReport = validateIranianNationalCode(payload.nationalCode || '');

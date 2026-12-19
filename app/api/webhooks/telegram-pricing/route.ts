@@ -7,6 +7,8 @@ import {
 } from '../../../../src/db/chapter11-queries.ts';
 import { parseSupplierTextOrCsvLines } from '../../../../lib/pricing/currency-pricing-engine.ts';
 import { parseXlsxBufferToSupplierRows } from '../../../../lib/pricing/xlsx-and-api-server.ts';
+import { sanitizePublicErrorMessage } from '../../../../lib/security/bff-actor.ts';
+import { extractTrustedClientIp } from '../../../../lib/security/request-guards.ts';
 
 const MAX_TELEGRAM_FILE_BYTES = 1024 * 1024;
 
@@ -167,8 +169,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0].trim() || '127.0.0.1';
+    const ipAddress = extractTrustedClientIp(req);
 
     let rows;
     let payloadKind: 'CSV_DOCUMENT' | 'XLSX_DOCUMENT' | 'TEXT_LIST' = 'TEXT_LIST';
@@ -219,10 +220,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        errorFa:
-          error instanceof Error
-            ? error.message
-            : 'خطا در پردازش وب‌هوک ربات قیمت‌گذاری تلگرام.',
+        errorFa: sanitizePublicErrorMessage(
+          error,
+          'خطا در پردازش وب‌هوک ربات قیمت‌گذاری تلگرام.'
+        ),
       },
       { status: 400 }
     );

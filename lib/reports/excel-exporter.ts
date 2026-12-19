@@ -10,7 +10,7 @@ export interface ExcelColumnSpec {
   type?: 'String' | 'Number';
 }
 
-const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+const FORMULA_PREFIX_RE = /^[\s\u0000-\u001f]*[=+\-@\t\r\n]/;
 
 /**
  * خنثی‌سازی کاراکترهای فرمول‌ساز برای جلوگیری از اجرای ناخواسته فرمول در اکسل

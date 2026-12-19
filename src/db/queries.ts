@@ -54,10 +54,15 @@ import {
 /**
  * ثبت یا به‌روزرسانی امن کاربر با Upsert (مطابق الزام هم‌زمانی Cloud SQL)
  */
-export async function getOrCreateUser(uid: string, email: string) {
+export async function getOrCreateUser(
+  uid: string,
+  email: string,
+  isVerifiedInitialOwner = false
+) {
   try {
-    const allWarehouses = await db.select().from(warehouses);
-    const allWhIds = allWarehouses.map((w) => w.id);
+    const allWhIds = isVerifiedInitialOwner
+      ? (await db.select({ id: warehouses.id }).from(warehouses)).map((w) => w.id)
+      : [];
 
     const result = await db
       .insert(users)
@@ -65,7 +70,9 @@ export async function getOrCreateUser(uid: string, email: string) {
         uid,
         email,
         fullNameFa: email.split('@')[0],
-        roles: ['SUPER_ADMIN', 'WAREHOUSE_MANAGER', 'PRICING_MANAGER'],
+        roles: isVerifiedInitialOwner
+          ? ['SUPER_ADMIN', 'WAREHOUSE_MANAGER', 'PRICING_MANAGER']
+          : ['CUSTOMER'],
         allowedWarehouseIds: allWhIds,
         lastLoginAt: new Date(),
       })
@@ -76,7 +83,15 @@ export async function getOrCreateUser(uid: string, email: string) {
           lastLoginAt: new Date(),
         },
       })
-      .returning();
+      .returning({
+        id: users.id,
+        uid: users.uid,
+        email: users.email,
+        phone: users.phone,
+        fullNameFa: users.fullNameFa,
+        roles: users.roles,
+        allowedWarehouseIds: users.allowedWarehouseIds,
+      });
 
     return result[0];
   } catch (error) {
@@ -1439,7 +1454,7 @@ export async function getChapterOneFoundationSnapshot() {
       stocks: stockRows,
       orders: orderRows,
       auditLogs: auditRows,
-      users: userRows,
+      users: userRows.map(({ passwordHash: _omittedPasswordHash, ...safeUser }) => safeUser),
       otpRequests: otpRows.map((o) => ({
         ...o,
         codeHash: '[PROTECTED_SHA256_HMAC]',
@@ -1620,82 +1635,94 @@ export async function requestOtpForPhone(params: {
     }
     const phone = phoneReport.normalized;
 
-    const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
-    const recentRequests = await db
-      .select()
-      .from(otpRequests)
-      .where(
-        and(
-          eq(otpRequests.phone, phone),
-          gt(otpRequests.createdAt, tenMinutesAgo)
-        )
-      );
+    const isProd = process.env.NODE_ENV === 'production';
+    const randomCode = String(crypto.randomInt(10000, 99999));
+    const codeHash = hashOtpCode(randomCode, phone);
+    const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
+    const phoneLockKey = crypto
+      .createHash('sha256')
+      .update(`otp:${phone}`)
+      .digest()
+      .readInt32BE(0);
 
-    if (params.simulateFloodAttack || recentRequests.length >= 3) {
-      await db.insert(otpRequests).values({
-        phone,
-        codeHash: 'RATE_LIMITED',
-        sandboxCodePreview: 'BLOCKED',
-        smsProvider: params.smsProvider,
-        patternName: 'verify-otp-lookup',
-        ipAddress: params.ipAddress,
-        verifyAttempts: 0,
-        status: 'BLOCKED',
-        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-      });
+    const createdOtp = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${phoneLockKey})`);
 
-      await db.insert(auditLogs).values({
+      const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000);
+      const recentRequests = await tx
+        .select({ id: otpRequests.id })
+        .from(otpRequests)
+        .where(
+          and(
+            eq(otpRequests.phone, phone),
+            gt(otpRequests.createdAt, tenMinutesAgo)
+          )
+        );
+
+      if (params.simulateFloodAttack || recentRequests.length >= 3) {
+        await tx.insert(otpRequests).values({
+          phone,
+          codeHash: 'RATE_LIMITED',
+          sandboxCodePreview: 'BLOCKED',
+          smsProvider: params.smsProvider,
+          patternName: 'verify-otp-lookup',
+          ipAddress: params.ipAddress,
+          verifyAttempts: 0,
+          status: 'BLOCKED',
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        });
+
+        await tx.insert(auditLogs).values({
+          actorUid: phone,
+          actorRole: 'GUEST_OTP',
+          action: 'SECURITY_OTP_RATE_LIMIT_TRIGGERED',
+          entityType: 'OTP_GUARD',
+          entityId: phone,
+          diffJson: {
+            ipAddress: params.ipAddress,
+            recentCountIn10Min: recentRequests.length + 1,
+            provider: params.smsProvider,
+            reason: 'بیش از ۳ درخواست پیامک در بازه ۱۰ دقیقه‌ای (محافظت ضد SMS Bombing)',
+          },
+          ipAddress: params.ipAddress,
+        });
+
+        throw new Error(
+          'سد ضدتقلب (Rate Limit): بیش از ۳ درخواست پیامک در ۱۰ دقیقه گذشته ثبت شده است. ارسال پیامک برای این شماره/IP موقتاً مسدود شد.'
+        );
+      }
+
+      const [inserted] = await tx
+        .insert(otpRequests)
+        .values({
+          phone,
+          codeHash,
+          sandboxCodePreview: isProd ? 'REDACTED' : randomCode,
+          smsProvider: params.smsProvider,
+          patternName: 'verify-otp-lookup',
+          ipAddress: params.ipAddress,
+          verifyAttempts: 0,
+          status: 'PENDING',
+          expiresAt,
+        })
+        .returning();
+
+      await tx.insert(auditLogs).values({
         actorUid: phone,
         actorRole: 'GUEST_OTP',
-        action: 'SECURITY_OTP_RATE_LIMIT_TRIGGERED',
-        entityType: 'OTP_GUARD',
-        entityId: phone,
+        action: 'OTP_LOOKUP_DISPATCHED',
+        entityType: 'OTP_REQUEST',
+        entityId: String(inserted.id),
         diffJson: {
-          ipAddress: params.ipAddress,
-          recentCountIn10Min: recentRequests.length + 1,
           provider: params.smsProvider,
-          reason: 'بیش از ۳ درخواست پیامک در بازه ۱۰ دقیقه‌ای (محافظت ضد SMS Bombing)',
+          pattern: 'verify-otp-lookup',
+          operator: phoneReport.operatorFa,
+          expiresInSeconds: 120,
         },
         ipAddress: params.ipAddress,
       });
 
-      throw new Error(
-        'سد ضدتقلب (Rate Limit): بیش از ۳ درخواست پیامک در ۱۰ دقیقه گذشته ثبت شده است. ارسال پیامک برای این شماره/IP موقتاً مسدود شد.'
-      );
-    }
-
-    const randomCode = String(crypto.randomInt(10000, 99999));
-    const codeHash = hashOtpCode(randomCode, phone);
-    const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
-
-    const [createdOtp] = await db
-      .insert(otpRequests)
-      .values({
-        phone,
-        codeHash,
-        sandboxCodePreview: randomCode,
-        smsProvider: params.smsProvider,
-        patternName: 'verify-otp-lookup',
-        ipAddress: params.ipAddress,
-        verifyAttempts: 0,
-        status: 'PENDING',
-        expiresAt,
-      })
-      .returning();
-
-    await db.insert(auditLogs).values({
-      actorUid: phone,
-      actorRole: 'GUEST_OTP',
-      action: 'OTP_LOOKUP_DISPATCHED',
-      entityType: 'OTP_REQUEST',
-      entityId: String(createdOtp.id),
-      diffJson: {
-        provider: params.smsProvider,
-        pattern: 'verify-otp-lookup',
-        operator: phoneReport.operatorFa,
-        expiresInSeconds: 120,
-      },
-      ipAddress: params.ipAddress,
+      return inserted;
     });
 
     return {
@@ -1732,73 +1759,99 @@ export async function verifyOtpAndCreateBffSession(params: {
     }
     const phone = phoneReport.normalized;
 
-    const latestPendingList = await db
-      .select()
-      .from(otpRequests)
-      .where(
-        and(eq(otpRequests.phone, phone), eq(otpRequests.status, 'PENDING'))
-      )
-      .orderBy(desc(otpRequests.createdAt))
-      .limit(1);
-
-    const latestOtp = latestPendingList[0];
-    if (!latestOtp) {
-      throw new Error(
-        'کد فعالی برای این شماره موبایل یافت نشد. لطفاً ابتدا درخواست ارسال کد بدهید.'
-      );
-    }
-
-    if (new Date() > new Date(latestOtp.expiresAt)) {
-      await db
-        .update(otpRequests)
-        .set({ status: 'EXPIRED' })
-        .where(eq(otpRequests.id, latestOtp.id));
-      throw new Error('مهلت ۲ دقیقه‌ای کد تایید به پایان رسیده است.');
-    }
-
-    if (latestOtp.verifyAttempts >= 5) {
-      await db
-        .update(otpRequests)
-        .set({ status: 'BLOCKED' })
-        .where(eq(otpRequests.id, latestOtp.id));
-      throw new Error(
-        'به دلیل ۵ بار ورود کد اشتباه، این کد مسدود شد. لطفاً کد جدیدی دریافت کنید.'
-      );
-    }
-
     const expectedHash = hashOtpCode(params.rawCode.trim(), phone);
-    if (expectedHash !== latestOtp.codeHash) {
-      const nextAttempts = latestOtp.verifyAttempts + 1;
-      await db
-        .update(otpRequests)
-        .set({
-          verifyAttempts: nextAttempts,
-          status: nextAttempts >= 5 ? 'BLOCKED' : 'PENDING',
-        })
-        .where(eq(otpRequests.id, latestOtp.id));
+    const expectedBuf = Buffer.from(expectedHash, 'utf8');
 
-      await db.insert(auditLogs).values({
-        actorUid: phone,
-        actorRole: 'GUEST_OTP',
-        action: 'OTP_VERIFY_FAILED',
-        entityType: 'OTP_REQUEST',
-        entityId: String(latestOtp.id),
-        diffJson: {
-          attempts: nextAttempts,
-          maxAllowed: 5,
-        },
-        ipAddress: params.ipAddress,
-      });
-
-      throw new Error(
-        `کد واردشده نادرست است (تلاش ${nextAttempts} از ۵). لطفاً کد ۵ رقمی نمایش‌داده‌شده در صندوق پیامک را وارد کنید.`
+    const verifyOutcome = await db.transaction(async (tx) => {
+      const locked = await tx.execute(
+        sql`SELECT id, code_hash, expires_at, verify_attempts FROM otp_requests WHERE phone = ${phone} AND status = 'PENDING' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`
       );
-    }
+      const latestOtp = locked.rows[0] as
+        | {
+            id: number;
+            code_hash: string;
+            expires_at: Date | string;
+            verify_attempts: number;
+          }
+        | undefined;
 
-    await db
-      .update(otpRequests)
-      .set({ status: 'VERIFIED' })
-      .where(eq(otpRequests.id, latestOtp.id));
+      if (!latestOtp) {
+        return {
+          ok: false as const,
+          error:
+            'کد فعالی برای این شماره موبایل یافت نشد. لطفاً ابتدا درخواست ارسال کد بدهید.',
+        };
+      }
+
+      if (new Date() > new Date(latestOtp.expires_at)) {
+        await tx
+          .update(otpRequests)
+          .set({ status: 'EXPIRED' })
+          .where(eq(otpRequests.id, Number(latestOtp.id)));
+        return {
+          ok: false as const,
+          error: 'مهلت ۲ دقیقه‌ای کد تایید به پایان رسیده است.',
+        };
+      }
+
+      const attempts = Number(latestOtp.verify_attempts);
+      if (attempts >= 5) {
+        await tx
+          .update(otpRequests)
+          .set({ status: 'BLOCKED' })
+          .where(eq(otpRequests.id, Number(latestOtp.id)));
+        return {
+          ok: false as const,
+          error:
+            'به دلیل ۵ بار ورود کد اشتباه، این کد مسدود شد. لطفاً کد جدیدی دریافت کنید.',
+        };
+      }
+
+      const storedBuf = Buffer.from(String(latestOtp.code_hash || ''), 'utf8');
+      const matched =
+        storedBuf.length === expectedBuf.length &&
+        crypto.timingSafeEqual(storedBuf, expectedBuf);
+
+      if (!matched) {
+        const nextAttempts = attempts + 1;
+        await tx
+          .update(otpRequests)
+          .set({
+            verifyAttempts: nextAttempts,
+            status: nextAttempts >= 5 ? 'BLOCKED' : 'PENDING',
+          })
+          .where(eq(otpRequests.id, Number(latestOtp.id)));
+
+        await tx.insert(auditLogs).values({
+          actorUid: phone,
+          actorRole: 'GUEST_OTP',
+          action: 'OTP_VERIFY_FAILED',
+          entityType: 'OTP_REQUEST',
+          entityId: String(latestOtp.id),
+          diffJson: {
+            attempts: nextAttempts,
+            maxAllowed: 5,
+          },
+          ipAddress: params.ipAddress,
+        });
+
+        return {
+          ok: false as const,
+          error: `کد واردشده نادرست است (تلاش ${nextAttempts} از ۵).`,
+        };
+      }
+
+      await tx
+        .update(otpRequests)
+        .set({ status: 'VERIFIED' })
+        .where(eq(otpRequests.id, Number(latestOtp.id)));
+
+      return { ok: true as const };
+    });
+
+    if (!verifyOutcome.ok) {
+      throw new Error(verifyOutcome.error);
+    }
 
     const existingByPhone = await db
       .select()
@@ -2682,93 +2735,116 @@ export async function receiveWarehouseTransfer(params: {
   ipAddress: string;
 }) {
   try {
-    const [transfer] = await db
-      .select()
-      .from(warehouseTransfers)
-      .where(eq(warehouseTransfers.id, params.transferId));
+    const { completedTransfer } = await db.transaction(async (tx) => {
+      const lockedTransferRows = await tx.execute(
+        sql`SELECT id, transfer_number, variant_id, target_warehouse_id, quantity, serial_code, status FROM warehouse_transfers WHERE id = ${params.transferId} FOR UPDATE`
+      );
+      const lockedTransfer = lockedTransferRows.rows[0] as
+        | {
+            id: number;
+            transfer_number: string;
+            variant_id: number;
+            target_warehouse_id: number;
+            quantity: number;
+            serial_code: string | null;
+            status: string;
+          }
+        | undefined;
 
-    if (!transfer) {
-      throw new Error('سند حواله انتقال بین‌انباری یافت نشد.');
-    }
+      if (!lockedTransfer) {
+        throw new Error('سند حواله انتقال بین‌انباری یافت نشد.');
+      }
 
-    if (transfer.status !== 'IN_TRANSIT') {
-      throw new Error('این حواله قبلاً دریافت و تکمیل شده است.');
-    }
+      if (lockedTransfer.status !== 'IN_TRANSIT') {
+        throw new Error('این حواله قبلاً دریافت و تکمیل شده است.');
+      }
 
-    const rbacActor = await enforceWarehouseRbacGuard(
-      params.staffUserId,
-      transfer.targetWarehouseId,
-      params.actorUid
-    );
+      const rbacActor = await enforceWarehouseRbacGuard(
+        params.staffUserId,
+        Number(lockedTransfer.target_warehouse_id),
+        params.actorUid
+      );
 
-    const [variant] = await db
-      .select()
-      .from(productVariants)
-      .where(eq(productVariants.id, transfer.variantId));
+      const variantId = Number(lockedTransfer.variant_id);
+      const targetWarehouseId = Number(lockedTransfer.target_warehouse_id);
+      const qty = Number(lockedTransfer.quantity);
 
-    const existingTargetStock = await db
-      .select()
-      .from(inventoryStocks)
-      .where(
-        and(
-          eq(inventoryStocks.variantId, transfer.variantId),
-          eq(inventoryStocks.warehouseId, transfer.targetWarehouseId)
+      const [variant] = await tx
+        .select()
+        .from(productVariants)
+        .where(eq(productVariants.id, variantId));
+
+      const lockedTargetRows = await tx.execute(
+        sql`SELECT id, on_hand FROM inventory_stocks WHERE variant_id = ${variantId} AND warehouse_id = ${targetWarehouseId} FOR UPDATE`
+      );
+      const targetStock = lockedTargetRows.rows[0] as
+        | { id: number; on_hand: number }
+        | undefined;
+
+      if (targetStock) {
+        await tx
+          .update(inventoryStocks)
+          .set({
+            onHand: Number(targetStock.on_hand) + qty,
+            updatedAt: new Date(),
+          })
+          .where(eq(inventoryStocks.id, Number(targetStock.id)));
+      } else {
+        await tx.insert(inventoryStocks).values({
+          variantId,
+          warehouseId: targetWarehouseId,
+          vendorId: variant?.vendorId || 1,
+          onHand: qty,
+          reserved: 0,
+          reorderPoint: 4,
+        });
+      }
+
+      if (lockedTransfer.serial_code) {
+        await tx
+          .update(serialNumbers)
+          .set({
+            warehouseId: targetWarehouseId,
+            status: 'IN_STOCK',
+          })
+          .where(eq(serialNumbers.serialCode, lockedTransfer.serial_code));
+      }
+
+      const [updated] = await tx
+        .update(warehouseTransfers)
+        .set({
+          status: 'COMPLETED',
+          receivedByUid: rbacActor.actorUid,
+          completedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(warehouseTransfers.id, Number(lockedTransfer.id)),
+            eq(warehouseTransfers.status, 'IN_TRANSIT')
+          )
         )
-      )
-      .limit(1);
+        .returning();
 
-    if (existingTargetStock[0]) {
-      await db
-        .update(inventoryStocks)
-        .set({
-          onHand: existingTargetStock[0].onHand + transfer.quantity,
-          updatedAt: new Date(),
-        })
-        .where(eq(inventoryStocks.id, existingTargetStock[0].id));
-    } else {
-      await db.insert(inventoryStocks).values({
-        variantId: transfer.variantId,
-        warehouseId: transfer.targetWarehouseId,
-        vendorId: variant?.vendorId || 1,
-        onHand: transfer.quantity,
-        reserved: 0,
-        reorderPoint: 4,
+      if (!updated) {
+        throw new Error('این حواله قبلاً دریافت و تکمیل شده است.');
+      }
+
+      await tx.insert(auditLogs).values({
+        actorUid: rbacActor.actorUid,
+        actorRole: rbacActor.actorRole,
+        action: 'WAREHOUSE_TRANSFER_RECEIVED',
+        entityType: 'WAREHOUSE_TRANSFER',
+        entityId: updated.transferNumber,
+        diffJson: {
+          targetWarehouseId,
+          quantityAdded: qty,
+          serialCode: lockedTransfer.serial_code,
+          status: 'COMPLETED',
+        },
+        ipAddress: params.ipAddress,
       });
-    }
 
-    if (transfer.serialCode) {
-      await db
-        .update(serialNumbers)
-        .set({
-          warehouseId: transfer.targetWarehouseId,
-          status: 'IN_STOCK',
-        })
-        .where(eq(serialNumbers.serialCode, transfer.serialCode));
-    }
-
-    const [completedTransfer] = await db
-      .update(warehouseTransfers)
-      .set({
-        status: 'COMPLETED',
-        receivedByUid: rbacActor.actorUid,
-        completedAt: new Date(),
-      })
-      .where(eq(warehouseTransfers.id, transfer.id))
-      .returning();
-
-    await db.insert(auditLogs).values({
-      actorUid: rbacActor.actorUid,
-      actorRole: rbacActor.actorRole,
-      action: 'WAREHOUSE_TRANSFER_RECEIVED',
-      entityType: 'WAREHOUSE_TRANSFER',
-      entityId: completedTransfer.transferNumber,
-      diffJson: {
-        targetWarehouseId: transfer.targetWarehouseId,
-        quantityAdded: transfer.quantity,
-        serialCode: transfer.serialCode,
-        status: 'COMPLETED',
-      },
-      ipAddress: params.ipAddress,
+      return { completedTransfer: updated };
     });
 
     return completedTransfer;
@@ -2793,82 +2869,97 @@ export async function recordStocktakingOrReorderPoint(params: {
   ipAddress: string;
 }) {
   try {
-    const [stock] = await db
-      .select()
-      .from(inventoryStocks)
-      .where(eq(inventoryStocks.id, params.stockId));
+    const createdAdjustment = await db.transaction(async (tx) => {
+      const lockedStockRows = await tx.execute(
+        sql`SELECT id, variant_id, warehouse_id, on_hand, reserved, reorder_point FROM inventory_stocks WHERE id = ${params.stockId} FOR UPDATE`
+      );
+      const stockRow = lockedStockRows.rows[0] as
+        | {
+            id: number;
+            variant_id: number;
+            warehouse_id: number;
+            on_hand: number;
+            reserved: number;
+            reorder_point: number;
+          }
+        | undefined;
 
-    if (!stock) {
-      throw new Error('ردیف موجودی انبار یافت نشد.');
-    }
-
-    const rbacActor = await enforceWarehouseRbacGuard(
-      params.staffUserId,
-      stock.warehouseId,
-      params.actorUid
-    );
-
-    const amount = Math.max(1, Number(params.quantityOrThreshold) || 1);
-    let nextOnHand = stock.onHand;
-    let nextReorderPoint = stock.reorderPoint;
-    let quantityDelta = 0;
-
-    if (params.adjustmentType === 'SURPLUS') {
-      quantityDelta = amount;
-      nextOnHand = stock.onHand + amount;
-    } else if (params.adjustmentType === 'DEFICIT') {
-      if (stock.onHand - amount < stock.reserved) {
-        throw new Error(
-          `ثبت کسری ${amount} واحدی مجاز نیست؛ موجودی فیزیکی نمی‌تواند کمتر از تعداد رزروشده فعلی (${stock.reserved} واحد) شود.`
-        );
+      if (!stockRow) {
+        throw new Error('ردیف موجودی انبار یافت نشد.');
       }
-      quantityDelta = -amount;
-      nextOnHand = stock.onHand - amount;
-    } else {
-      nextReorderPoint = amount;
-      quantityDelta = 0;
-    }
 
-    await db
-      .update(inventoryStocks)
-      .set({
-        onHand: nextOnHand,
-        reorderPoint: nextReorderPoint,
-        updatedAt: new Date(),
-      })
-      .where(eq(inventoryStocks.id, stock.id));
+      const rbacActor = await enforceWarehouseRbacGuard(
+        params.staffUserId,
+        Number(stockRow.warehouse_id),
+        params.actorUid
+      );
 
-    const adjustmentNumber = `ADJ-1404-${crypto.randomInt(302, 999)}`;
-    const [createdAdjustment] = await db
-      .insert(inventoryAdjustments)
-      .values({
-        adjustmentNumber,
-        variantId: stock.variantId,
-        warehouseId: stock.warehouseId,
-        adjustmentType: params.adjustmentType,
-        quantityDelta,
-        previousOnHand: stock.onHand,
-        newOnHand: nextOnHand,
-        reasonFa:
-          params.reasonFa.trim() || 'سند شمارش دوره‌ای انبارگردانی و تعدیل موجودی',
+      const amount = Math.max(1, Math.floor(Number(params.quantityOrThreshold) || 1));
+      const currentOnHand = Number(stockRow.on_hand);
+      const currentReserved = Number(stockRow.reserved);
+      let nextOnHand = currentOnHand;
+      let nextReorderPoint = Number(stockRow.reorder_point);
+      let quantityDelta = 0;
+
+      if (params.adjustmentType === 'SURPLUS') {
+        quantityDelta = amount;
+        nextOnHand = currentOnHand + amount;
+      } else if (params.adjustmentType === 'DEFICIT') {
+        if (currentOnHand - amount < currentReserved) {
+          throw new Error(
+            `ثبت کسری ${amount} واحدی مجاز نیست؛ موجودی فیزیکی نمی‌تواند کمتر از تعداد رزروشده فعلی (${currentReserved} واحد) شود.`
+          );
+        }
+        quantityDelta = -amount;
+        nextOnHand = currentOnHand - amount;
+      } else {
+        nextReorderPoint = amount;
+        quantityDelta = 0;
+      }
+
+      await tx
+        .update(inventoryStocks)
+        .set({
+          onHand: nextOnHand,
+          reorderPoint: nextReorderPoint,
+          updatedAt: new Date(),
+        })
+        .where(eq(inventoryStocks.id, Number(stockRow.id)));
+
+      const adjustmentNumber = `ADJ-1404-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+      const [inserted] = await tx
+        .insert(inventoryAdjustments)
+        .values({
+          adjustmentNumber,
+          variantId: Number(stockRow.variant_id),
+          warehouseId: Number(stockRow.warehouse_id),
+          adjustmentType: params.adjustmentType,
+          quantityDelta,
+          previousOnHand: currentOnHand,
+          newOnHand: nextOnHand,
+          reasonFa:
+            params.reasonFa.trim() || 'سند شمارش دوره‌ای انبارگردانی و تعدیل موجودی',
+          actorUid: rbacActor.actorUid,
+        })
+        .returning();
+
+      await tx.insert(auditLogs).values({
         actorUid: rbacActor.actorUid,
-      })
-      .returning();
+        actorRole: rbacActor.actorRole,
+        action: `WAREHOUSE_STOCKTAKING_${params.adjustmentType}`,
+        entityType: 'INVENTORY_ADJUSTMENT',
+        entityId: inserted.adjustmentNumber,
+        diffJson: {
+          stockId: Number(stockRow.id),
+          warehouseId: Number(stockRow.warehouse_id),
+          previousOnHand: currentOnHand,
+          newOnHand: nextOnHand,
+          reorderPoint: nextReorderPoint,
+        },
+        ipAddress: params.ipAddress,
+      });
 
-    await db.insert(auditLogs).values({
-      actorUid: rbacActor.actorUid,
-      actorRole: rbacActor.actorRole,
-      action: `WAREHOUSE_STOCKTAKING_${params.adjustmentType}`,
-      entityType: 'INVENTORY_ADJUSTMENT',
-      entityId: createdAdjustment.adjustmentNumber,
-      diffJson: {
-        stockId: stock.id,
-        warehouseId: stock.warehouseId,
-        previousOnHand: stock.onHand,
-        newOnHand: nextOnHand,
-        reorderPoint: nextReorderPoint,
-      },
-      ipAddress: params.ipAddress,
+      return inserted;
     });
 
     return createdAdjustment;
