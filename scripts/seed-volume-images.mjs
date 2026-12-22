@@ -23,12 +23,9 @@ export async function seedCatalogImages(sourceMode = 'source') {
     );
   }
   if (process.env.NODE_ENV === 'production') {
-    const volumeStat = await fs.stat(volumeRoot).catch(() => null);
-    if (!volumeStat?.isDirectory()) {
-      throw new Error(`Persistent volume directory does not exist or is not mounted: ${volumeRoot}`);
-    }
+    await fs.mkdir(volumeRoot, { recursive: true });
     await fs.access(volumeRoot, fs.constants.W_OK).catch(() => {
-      throw new Error(`Persistent volume directory is not writable by the app: ${volumeRoot}`);
+      throw new Error(`Media storage directory is not writable by the app: ${volumeRoot}`);
     });
   }
   const sourceRoot = sourceMode === 'standalone'

@@ -6,14 +6,15 @@ import { seedCatalogImages } from './seed-volume-images.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
 process.env.NODE_ENV = 'production';
-process.env.VOLUME_STORAGE_PATH =
-  process.env.VOLUME_STORAGE_PATH?.trim() ||
-  process.env.RAILWAY_VOLUME_MOUNT_PATH?.trim() ||
-  process.env.RENDER_DISK_MOUNT_PATH?.trim() ||
-  process.env.MEDIA_VOLUME_PATH?.trim() ||
-  '/app/data';
 
-await seedCatalogImages('standalone');
+try {
+  await seedCatalogImages('standalone');
+} catch (err) {
+  console.error(
+    '[start-standalone] Catalog image seeding failed; continuing server startup:',
+    err instanceof Error ? err.message : err
+  );
+}
 
 const server = spawn(process.execPath, ['.next/standalone/server.js'], {
   cwd: root,
