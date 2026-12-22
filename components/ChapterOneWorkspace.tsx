@@ -2355,7 +2355,7 @@ export default function ChapterOneWorkspace({
             </button>
           ) : (
             <Link
-              href="/register"
+              href="/login"
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-brand-on-primary bg-brand-primary rounded-lg hover:bg-brand-primary-hover transition-colors whitespace-nowrap shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />

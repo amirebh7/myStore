@@ -272,7 +272,7 @@ export default function StorefrontCartPageClient() {
                   <span className="font-bold">مبلغ قابل پرداخت</span>
                   <span className="text-base font-extrabold tabular-nums text-brand-primary sm:text-lg">{formatToman(totalToman)} <span className="text-[10px] font-medium">تومان</span></span>
                 </div>
-                <Link href="/register" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 text-sm font-extrabold text-brand-on-primary transition-colors hover:bg-brand-primary-hover">
+                <Link href="/login" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand-primary px-4 text-sm font-extrabold text-brand-on-primary transition-colors hover:bg-brand-primary-hover">
                   ادامه فرایند خرید <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 </Link>
                 <p className="mt-3 text-center text-[11px] leading-5 text-brand-ink-muted">هزینه ارسال پس از تعیین نشانی تحویل محاسبه می‌شود.</p>

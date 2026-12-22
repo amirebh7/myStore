@@ -2,12 +2,18 @@ import { createPageMetadata } from '../../lib/seo/metadata.ts';
 import AuthExperience from '../../components/AuthExperience.tsx';
 
 export const metadata = createPageMetadata({
-  title: 'ورود به حساب کاربری',
-  description: 'ورود امن به حساب کاربری فروشگاه فولاد و قله.',
+  title: 'ورود یا ثبت‌نام',
+  description: 'ورود و ثبت‌نام امن در فروشگاه فولاد و قله.',
   path: '/login',
   noIndex: true,
 });
 
-export default function LoginPage() {
-  return <AuthExperience initialMode="login" />;
+interface LoginPageProps {
+  searchParams?: Promise<{ next?: string | string[] }>;
+}
+
+export default async function LoginPage({ searchParams }: LoginPageProps) {
+  const resolved = searchParams ? await searchParams : undefined;
+  const rawNext = Array.isArray(resolved?.next) ? resolved.next[0] : resolved?.next;
+  return <AuthExperience nextPath={rawNext} />;
 }

@@ -658,7 +658,7 @@ export default function StorefrontHomeClient({
               </Link>
             ) : (
               <Link
-                href="/register"
+                href="/login"
                 aria-label="ورود یا ثبت‌نام"
                 title="ورود / ثبت‌نام"
                 className="inline-flex min-h-10 items-center gap-2 rounded-xl px-2 py-1.5 transition-colors hover:bg-brand-surface-subtle sm:px-2.5"

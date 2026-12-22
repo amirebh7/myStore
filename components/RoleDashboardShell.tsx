@@ -22,7 +22,6 @@ import {
   ShieldCheck,
   ShoppingBag,
   User,
-  UserPlus,
   Wallet,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
@@ -619,14 +618,7 @@ export default function RoleDashboardShell({
                   className="w-full h-11 rounded-xl bg-brand-primary hover:bg-brand-primary-hover text-brand-on-primary font-bold text-sm flex items-center justify-center gap-2 transition-colors"
                 >
                   <LogIn className="w-4 h-4" />
-                  <span>ورود به حساب کاربری</span>
-                </Link>
-                <Link
-                  href="/register"
-                  className="w-full h-11 rounded-xl border border-brand-border hover:border-brand-border-strong bg-brand-surface-subtle text-brand-ink font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>ثبت‌نام مشتری جدید</span>
+                  <span>ورود یا ثبت‌نام مشتری</span>
                 </Link>
               </div>
             </div>

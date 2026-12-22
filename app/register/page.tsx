@@ -1,13 +1,5 @@
-import { createPageMetadata } from '../../lib/seo/metadata.ts';
-import AuthExperience from '../../components/AuthExperience.tsx';
-
-export const metadata = createPageMetadata({
-  title: 'ثبت‌نام در فروشگاه',
-  description: 'ایجاد حساب کاربری برای خرید از فروشگاه فولاد و قله.',
-  path: '/register',
-  noIndex: true,
-});
+import { redirect } from 'next/navigation';
 
 export default function RegisterPage() {
-  return <AuthExperience initialMode="register" />;
+  redirect('/login');
 }
