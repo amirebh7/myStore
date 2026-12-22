@@ -1,102 +1,12 @@
 import dns from 'node:dns/promises';
 import type { LookupAddress } from 'node:dns';
 import https from 'node:https';
-import net from 'node:net';
+import {
+  isBlockedHostnameLiteral,
+  isPrivateOrReservedIp,
+} from './ip-rules.ts';
 
-function isPrivateOrReservedIpv4(ip: string): boolean {
-  const parts = ip.split('.').map((n) => Number(n));
-  if (parts.length !== 4 || parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  const [a, b, c] = parts;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
-  if (a === 169 && b === 254) return true; // Link-local / cloud metadata
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 192 && b === 0 && (c === 0 || c === 2)) return true; // IETF / TEST-NET-1
-  if (a === 198 && (b === 18 || b === 19)) return true; // Benchmarking
-  if (a === 198 && b === 51 && c === 100) return true; // TEST-NET-2
-  if (a === 203 && b === 0 && c === 113) return true; // TEST-NET-3
-  if (a >= 224) return true; // Multicast / reserved
-  return false;
-}
-
-function tryExtractMappedIpv4FromIpv6(clean: string): string | null {
-  const mappedPrefix = '::ffff:';
-  if (!clean.startsWith(mappedPrefix)) return null;
-  const tail = clean.slice(mappedPrefix.length);
-  if (net.isIP(tail) === 4) return tail;
-
-  const hexPair = tail.split(':');
-  if (hexPair.length === 2 && /^[0-9a-f]{1,4}$/.test(hexPair[0]) && /^[0-9a-f]{1,4}$/.test(hexPair[1])) {
-    const hi = parseInt(hexPair[0], 16);
-    const lo = parseInt(hexPair[1], 16);
-    return `${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`;
-  }
-  return null;
-}
-
-export function isPrivateOrReservedIp(rawIp: string): boolean {
-  const clean = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!clean) return true;
-
-  const ipType = net.isIP(clean);
-  if (ipType === 4) {
-    return isPrivateOrReservedIpv4(clean);
-  }
-  if (ipType === 6) {
-    if (clean === '::' || clean === '::1') return true;
-    const mappedIpv4 = tryExtractMappedIpv4FromIpv6(clean);
-    if (mappedIpv4) {
-      return isPrivateOrReservedIpv4(mappedIpv4);
-    }
-    // Check expanded leading hex group for reserved IPv6 prefixes
-    if (
-      clean.startsWith('fc') ||
-      clean.startsWith('fd') ||
-      clean.startsWith('fe8') ||
-      clean.startsWith('fe9') ||
-      clean.startsWith('fea') ||
-      clean.startsWith('feb') ||
-      clean.startsWith('fec') ||
-      clean.startsWith('fed') ||
-      clean.startsWith('fee') ||
-      clean.startsWith('fef') ||
-      clean.startsWith('ff') ||
-      clean.startsWith('64:ff9b:') ||
-      clean.startsWith('2002:') ||
-      clean.startsWith('2001:db8:') ||
-      clean.startsWith('0:')
-    ) {
-      return true;
-    }
-    return false;
-  }
-  return true;
-}
-
-export function isBlockedHostnameLiteral(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!host) return true;
-  if (
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.internal') ||
-    host.endsWith('.local') ||
-    host.endsWith('.arpa')
-  ) {
-    return true;
-  }
-  if (net.isIP(host) !== 0) {
-    return isPrivateOrReservedIp(host);
-  }
-  // Reject obfuscated numeric/hex single-label IPv4 literals (e.g. 2130706433, 0x7f000001)
-  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) {
-    return true;
-  }
-  return false;
-}
+export { isBlockedHostnameLiteral, isPrivateOrReservedIp };
 
 async function resolveAndValidatePublicAddresses(
   host: string

@@ -2,7 +2,7 @@ import { z } from 'zod';
 import {
   isBlockedHostnameLiteral,
   isPrivateOrReservedIp as guardIsPrivateOrReservedIp,
-} from '../security/ssrf-guard.ts';
+} from '../security/ip-rules.ts';
 
 export type CompetitorSourceChannel =
   | 'TOROB'
