@@ -222,12 +222,15 @@ export async function POST(req: NextRequest) {
       }
 
       if (!isAdminConfigured()) {
+        console.error(
+          '[auth/session] ADMIN_ACCESS_PASSCODE is missing or shorter than 6 characters.'
+        );
         return NextResponse.json(
           {
             ok: false,
             error: 'ورود با رمز مدیریت در تنظیمات سرور (ADMIN_ACCESS_PASSCODE) فعال نشده است.',
           },
-          { status: 503 }
+          { status: 412 }
         );
       }
 
@@ -285,16 +288,29 @@ export async function POST(req: NextRequest) {
             expiresAt: expiresAtDate,
           });
         } else if (process.env.NODE_ENV === 'production') {
+          console.error(
+            '[auth/session] Admin record STAFF-SUPER-01 was not found in users table or lacks an admin/staff role.'
+          );
           return NextResponse.json(
             { ok: false, error: 'حساب مدیرکل در پایگاه داده یافت نشد.' },
-            { status: 503 }
+            { status: 412 }
           );
         }
-      } catch {
+      } catch (dbErr) {
+        const errCode =
+          typeof dbErr === 'object' && dbErr !== null && 'code' in dbErr
+            ? String((dbErr as { code?: unknown }).code ?? '')
+            : '';
+        const errMsg = dbErr instanceof Error ? dbErr.message : String(dbErr ?? '');
+        console.error(
+          '[auth/session] Database error during admin session issuance:',
+          errCode || 'UNKNOWN',
+          errMsg
+        );
         if (process.env.NODE_ENV === 'production') {
           return NextResponse.json(
             { ok: false, error: 'عدم دسترسی موقت به پایگاه داده برای صدور نشست مدیریت.' },
-            { status: 503 }
+            { status: 424 }
           );
         }
       }
@@ -327,7 +343,18 @@ export async function POST(req: NextRequest) {
       { ok: false, error: 'عملیات نامعتبر است.' },
       { status: 400 }
     );
-  } catch {
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err ?? '');
+    console.error('[auth/session] Unhandled error:', errMsg);
+    if (errMsg.includes('BFF_SESSION_SECRET')) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: 'تنظیم امنیتی BFF_SESSION_SECRET در سرور تعریف نشده یا کمتر از ۱۶ کاراکتر است.',
+        },
+        { status: 412 }
+      );
+    }
     return NextResponse.json(
       { ok: false, error: 'خطا در مدیریت نشست کاربری.' },
       { status: 500 }
