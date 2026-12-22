@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -36,9 +37,18 @@ import type {
   CategoryIconKey,
   HierarchicalCategory,
 } from '../lib/catalog/storefront-data.ts';
-import ChapterOneWorkspace, {
-  type FoundationSnapshot,
-} from './ChapterOneWorkspace.tsx';
+import type { FoundationSnapshot } from './ChapterOneWorkspace.tsx';
+
+const ChapterOneWorkspace = dynamic(() => import('./ChapterOneWorkspace.tsx'), {
+  ssr: false,
+  loading: () => (
+    <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-10">
+      <div className="rounded-2xl border border-brand-border bg-brand-surface p-6 text-center text-sm font-bold text-brand-ink-muted">
+        در حال بارگذاری محیط مدیریت فروشگاه...
+      </div>
+    </div>
+  ),
+});
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
 import type { ChapterElevenPricingSnapshot } from '../lib/pricing/currency-pricing-engine.ts';
 import type { ChapterTwelveAccountingSnapshot } from '../lib/accounting/cost-and-pricing-engine.ts';

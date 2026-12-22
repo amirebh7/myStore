@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import Image from 'next/image';
 import Link from 'next/link';
 import { signOut, onAuthStateChanged, User } from 'firebase/auth';
@@ -60,31 +61,66 @@ import {
   formatJalaliDateTime,
   formatToman,
 } from '../lib/jalali.ts';
-import ChapterFiveCartHub from './ChapterFiveCartHub.tsx';
-import ChapterSixLogisticsPaymentHub from './ChapterSixLogisticsPaymentHub.tsx';
-import ChapterSevenRmaWalletHub from './ChapterSevenRmaWalletHub.tsx';
-import ChapterEightAdminPanelHub, {
-  type ActivePrintPayload,
-} from './ChapterEightAdminPanelHub.tsx';
-import ChapterNineStorefrontSeoHub from './ChapterNineStorefrontSeoHub.tsx';
+import type { ActivePrintPayload } from './ChapterEightAdminPanelHub.tsx';
 import {
   A4SalesInvoiceSheet,
   A5ShippingLabelSheet,
   resolvePrintCssFont,
 } from './ChapterEightPrintSheets.tsx';
-import ChapterTenLaunchOpsHub, {
-  type ChapterTenVariantOption,
-} from './ChapterTenLaunchOpsHub.tsx';
-import ChapterElevenPricingHub from './ChapterElevenPricingHub.tsx';
-import ChapterTwelveAccountingHub from './ChapterTwelveAccountingHub.tsx';
-import ChapterThirteenMarketplaceHub from './ChapterThirteenMarketplaceHub.tsx';
-import ChapterFourteenB2bBundleBnplHub from './ChapterFourteenB2bBundleBnplHub.tsx';
-import ChapterFifteenCrmMarketingHub from './ChapterFifteenCrmMarketingHub.tsx';
-import ChapterSixteenRepricingHub from './ChapterSixteenRepricingHub.tsx';
-import ChapterSeventeenTaxShippingHub from './ChapterSeventeenTaxShippingHub.tsx';
-import ChapterEighteenEcosystemHub from './ChapterEighteenEcosystemHub.tsx';
+import type { ChapterTenVariantOption } from './ChapterTenLaunchOpsHub.tsx';
 import StorefrontTrustFooter from './StorefrontTrustFooter.tsx';
-import FloatingSupportWidget from './FloatingSupportWidget.tsx';
+
+const HubLoadingFallback = () => (
+  <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm font-semibold text-slate-500">
+    در حال بارگذاری ماژول...
+  </div>
+);
+
+const ChapterFiveCartHub = dynamic(() => import('./ChapterFiveCartHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterSixLogisticsPaymentHub = dynamic(() => import('./ChapterSixLogisticsPaymentHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterSevenRmaWalletHub = dynamic(() => import('./ChapterSevenRmaWalletHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterEightAdminPanelHub = dynamic(() => import('./ChapterEightAdminPanelHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterNineStorefrontSeoHub = dynamic(() => import('./ChapterNineStorefrontSeoHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterTenLaunchOpsHub = dynamic(() => import('./ChapterTenLaunchOpsHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterElevenPricingHub = dynamic(() => import('./ChapterElevenPricingHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterTwelveAccountingHub = dynamic(() => import('./ChapterTwelveAccountingHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterThirteenMarketplaceHub = dynamic(() => import('./ChapterThirteenMarketplaceHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterFourteenB2bBundleBnplHub = dynamic(() => import('./ChapterFourteenB2bBundleBnplHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterFifteenCrmMarketingHub = dynamic(() => import('./ChapterFifteenCrmMarketingHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterSixteenRepricingHub = dynamic(() => import('./ChapterSixteenRepricingHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterSeventeenTaxShippingHub = dynamic(() => import('./ChapterSeventeenTaxShippingHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const ChapterEighteenEcosystemHub = dynamic(() => import('./ChapterEighteenEcosystemHub.tsx'), {
+  loading: HubLoadingFallback,
+});
+const FloatingSupportWidget = dynamic(() => import('./FloatingSupportWidget.tsx'), {
+  ssr: false,
+});
 import { getCatalogImageUrl } from '../lib/media/catalog-images.ts';
 import type { ChapterTenLaunchSnapshot } from '../lib/launch/trust-and-backup.ts';
 import type { ChapterElevenPricingSnapshot } from '../lib/pricing/currency-pricing-engine.ts';
@@ -2252,7 +2288,7 @@ export default function ChapterOneWorkspace({
     <>
     <div className="min-h-screen flex flex-col bg-white text-slate-900 print:hidden">
       {/* Top Bar Contract: Strictly 1 row, 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 px-3 sm:px-6 lg:px-12 py-3 bg-white/95 backdrop-blur border-b border-slate-200">
+      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-3 px-3 sm:px-6 lg:px-12 py-3 bg-white md:bg-white/95 md:backdrop-blur-sm border-b border-slate-200">
         {/* Zone 1: Single text element wordmark */}
         <button
           type="button"
@@ -2962,108 +2998,136 @@ export default function ChapterOneWorkspace({
         </section>
 
         {/* CHAPTER 18 HUB: Multi-Vendor Marketplace, Category Commissions, Vendor Ledger Payouts, Affiliate Program & Mobile Readiness */}
-        <div id="ecosystem-hub" hidden={activeWorkspaceSection !== 'ecosystem-hub'} className="scroll-mt-24">
-          <ChapterEighteenEcosystemHub initialData={initialEcosystem} />
-        </div>
+        {activeWorkspaceSection === 'ecosystem-hub' && (
+          <div id="ecosystem-hub" className="scroll-mt-24">
+            <ChapterEighteenEcosystemHub initialData={initialEcosystem} />
+          </div>
+        )}
 
         {/* CHAPTER 17 HUB: Tax, Official Legal/Natural Invoices, Moadian 22-Char TaxID & Post/Tipax/Postex Batch A5 Labels */}
-        <div id="tax-shipping-hub" hidden={activeWorkspaceSection !== 'tax-shipping-hub'} className="scroll-mt-24">
-          <ChapterSeventeenTaxShippingHub initialData={initialTaxShipping} />
-        </div>
+        {activeWorkspaceSection === 'tax-shipping-hub' && (
+          <div id="tax-shipping-hub" className="scroll-mt-24">
+            <ChapterSeventeenTaxShippingHub initialData={initialTaxShipping} />
+          </div>
+        )}
 
         {/* CHAPTER 16 HUB: Competitor Price Monitoring (Torob, Emalls, Approved Custom Sites), CSV Feed & Floor-Locked Repricing */}
-        <div id="competitor-repricing-hub" hidden={activeWorkspaceSection !== 'competitor-repricing-hub'} className="scroll-mt-24">
-          <ChapterSixteenRepricingHub initialData={initialCompetitorRepricing} />
-        </div>
+        {activeWorkspaceSection === 'competitor-repricing-hub' && (
+          <div id="competitor-repricing-hub" className="scroll-mt-24">
+            <ChapterSixteenRepricingHub initialData={initialCompetitorRepricing} />
+          </div>
+        )}
 
         {/* CHAPTER 15 HUB: RFM Segmentation, Loyalty Club, SMS Automation (2h Cart/Birthday/Churn), Back-in-Stock, Complements, Lazy Mini-CRM & Campaign Builder */}
-        <div id="crm-marketing-hub" hidden={activeWorkspaceSection !== 'crm-marketing-hub'} className="scroll-mt-24">
-          <ChapterFifteenCrmMarketingHub initialData={initialCrmMarketing} />
-        </div>
+        {activeWorkspaceSection === 'crm-marketing-hub' && (
+          <div id="crm-marketing-hub" className="scroll-mt-24">
+            <ChapterFifteenCrmMarketingHub initialData={initialCrmMarketing} />
+          </div>
+        )}
 
         {/* CHAPTER 14 HUB: B2B Wholesale Partners, Tiered Pricing, Proforma Invoices, Dynamic Bundles (Atomic Deduction) & BNPL / Credit Line */}
-        <div id="b2b-bnpl-hub" hidden={activeWorkspaceSection !== 'b2b-bnpl-hub'} className="scroll-mt-24">
-          <ChapterFourteenB2bBundleBnplHub initialData={initialB2bBnpl} />
-        </div>
+        {activeWorkspaceSection === 'b2b-bnpl-hub' && (
+          <div id="b2b-bnpl-hub" className="scroll-mt-24">
+            <ChapterFourteenB2bBundleBnplHub initialData={initialB2bBnpl} />
+          </div>
+        )}
 
         {/* CHAPTER 13 HUB: Two-Way Digikala & Basalam Marketplace Sync, Channel Pricing, Safety Buffer Stock & Settlement Reconciliation */}
-        <div id="marketplace-hub" hidden={activeWorkspaceSection !== 'marketplace-hub'} className="scroll-mt-24">
-          <ChapterThirteenMarketplaceHub
-            initialMarketplace={initialMarketplace}
-          />
-        </div>
+        {activeWorkspaceSection === 'marketplace-hub' && (
+          <div id="marketplace-hub" className="scroll-mt-24">
+            <ChapterThirteenMarketplaceHub
+              initialMarketplace={initialMarketplace}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 12 HUB: Full Internal Accounting, Optional Dual-Mode USD Pricing, Hybrid COGS, 3-Tier Overhead & RTL Excel Exports */}
-        <div id="accounting-hub" hidden={activeWorkspaceSection !== 'accounting-hub'} className="scroll-mt-24">
-          <ChapterTwelveAccountingHub initialAccounting={initialAccounting} />
-        </div>
+        {activeWorkspaceSection === 'accounting-hub' && (
+          <div id="accounting-hub" className="scroll-mt-24">
+            <ChapterTwelveAccountingHub initialAccounting={initialAccounting} />
+          </div>
+        )}
 
         {/* CHAPTER 11 HUB: Currency Pricing Engine, Telegram Excel/CSV Bot, Human-in-the-Loop Drafts & Floor-Margin Lock */}
-        <div id="currency-pricing-hub" hidden={activeWorkspaceSection !== 'currency-pricing-hub'} className="scroll-mt-24">
-          <ChapterElevenPricingHub
-            initialPricing={initialPricing}
-            staffOptions={chapterElevenStaffOptions}
-            sampleSkus={chapterElevenSampleSkus}
-            onActionMessage={setActionMessage}
-            onCatalogPricesPublished={handleReloadFoundationSnapshot}
-          />
-        </div>
+        {activeWorkspaceSection === 'currency-pricing-hub' && (
+          <div id="currency-pricing-hub" className="scroll-mt-24">
+            <ChapterElevenPricingHub
+              initialPricing={initialPricing}
+              staffOptions={chapterElevenStaffOptions}
+              sampleSkus={chapterElevenSampleSkus}
+              onActionMessage={setActionMessage}
+              onCatalogPricesPublished={handleReloadFoundationSnapshot}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 10 HUB: Atomic Concurrency Test, AES-256-GCM Encrypted Backups, Enamad/Samandehi Trust Seals & SSR Legal Pages */}
-        <div id="launch-ops" hidden={activeWorkspaceSection !== 'launch-ops'} className="scroll-mt-24">
-          <ChapterTenLaunchOpsHub
-            variantOptions={chapterTenVariantOptions}
-            initialLaunchOps={launchOps}
-            onLaunchOpsChange={setLaunchOps}
-            onActionMessage={setActionMessage}
-          />
-        </div>
+        {activeWorkspaceSection === 'launch-ops' && (
+          <div id="launch-ops" className="scroll-mt-24">
+            <ChapterTenLaunchOpsHub
+              variantOptions={chapterTenVariantOptions}
+              initialLaunchOps={launchOps}
+              onLaunchOpsChange={setLaunchOps}
+              onActionMessage={setActionMessage}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 9 HUB: Mobile-First Storefront, Multi-Criteria Reviews & Q&A, SEO Blog, JSON-LD & Torob/Emalls Feeds */}
-        <div id="storefront-seo-hub" hidden={activeWorkspaceSection !== 'chapter-9-hub'} className="scroll-mt-24">
-          <ChapterNineStorefrontSeoHub
-            snapshot={snapshot}
-            onSnapshotUpdate={setSnapshot}
-            onActionMessage={setActionMessage}
-          />
-        </div>
+        {activeWorkspaceSection === 'chapter-9-hub' && (
+          <div id="storefront-seo-hub" className="scroll-mt-24">
+            <ChapterNineStorefrontSeoHub
+              snapshot={snapshot}
+              onSnapshotUpdate={setSnapshot}
+              onActionMessage={setActionMessage}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 8 HUB: Persian Admin Panel, Jalali Range Calendar, Batch A5/A4 Print Designer & Excel/PDF Reports */}
-        <div data-workspace-section="chapter-8-hub" hidden={activeWorkspaceSection !== 'chapter-8-hub'} className="scroll-mt-24">
-        <ChapterEightAdminPanelHub
-          snapshot={snapshot}
-          onSnapshotUpdate={setSnapshot}
-          onActionMessage={setActionMessage}
-          onTriggerPrintJob={handleTriggerPrintJob}
-        />
-        </div>
+        {activeWorkspaceSection === 'chapter-8-hub' && (
+          <div data-workspace-section="chapter-8-hub" className="scroll-mt-24">
+            <ChapterEightAdminPanelHub
+              snapshot={snapshot}
+              onSnapshotUpdate={setSnapshot}
+              onActionMessage={setActionMessage}
+              onTriggerPrintJob={handleTriggerPrintJob}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 7 HUB: 5-Stage RMA Workflow, Internal Wallet Ledger & Just-in-Time api.ir KYC */}
-        <div data-workspace-section="chapter-7-hub" hidden={activeWorkspaceSection !== 'chapter-7-hub'} className="scroll-mt-24">
-        <ChapterSevenRmaWalletHub
-          snapshot={snapshot}
-          onSnapshotUpdate={setSnapshot}
-          onActionMessage={setActionMessage}
-        />
-        </div>
+        {activeWorkspaceSection === 'chapter-7-hub' && (
+          <div data-workspace-section="chapter-7-hub" className="scroll-mt-24">
+            <ChapterSevenRmaWalletHub
+              snapshot={snapshot}
+              onSnapshotUpdate={setSnapshot}
+              onActionMessage={setActionMessage}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 6 HUB: Smart Shipping Calculator (Post/Tipax + Margin%), Mashhad City Courier, Shaparak Payment Adapter & 3-Stage SMS */}
-        <div data-workspace-section="chapter-6-hub" hidden={activeWorkspaceSection !== 'chapter-6-hub'} className="scroll-mt-24">
-        <ChapterSixLogisticsPaymentHub
-          snapshot={snapshot}
-          onSnapshotUpdate={setSnapshot}
-          onActionMessage={setActionMessage}
-        />
-        </div>
+        {activeWorkspaceSection === 'chapter-6-hub' && (
+          <div data-workspace-section="chapter-6-hub" className="scroll-mt-24">
+            <ChapterSixLogisticsPaymentHub
+              snapshot={snapshot}
+              onSnapshotUpdate={setSnapshot}
+              onActionMessage={setActionMessage}
+            />
+          </div>
+        )}
 
         {/* CHAPTER 5 HUB: Guest Cart, 30-Minute Silent Reservation Lock, OTP Cart Merge, Conditional Discount Engine & BullMQ Delayed Queue */}
-        <div data-workspace-section="chapter-5-hub" hidden={activeWorkspaceSection !== 'chapter-5-hub'} className="scroll-mt-24">
-        <ChapterFiveCartHub
-          snapshot={snapshot}
-          onSnapshotUpdate={setSnapshot}
-          onActionMessage={setActionMessage}
-        />
-        </div>
+        {activeWorkspaceSection === 'chapter-5-hub' && (
+          <div data-workspace-section="chapter-5-hub" className="scroll-mt-24">
+            <ChapterFiveCartHub
+              snapshot={snapshot}
+              onSnapshotUpdate={setSnapshot}
+              onActionMessage={setActionMessage}
+            />
+          </div>
+        )}
 
         {/* SECTION 2 (NEW): CHAPTER 4 MULTI-WAREHOUSE, BARCODE SERIAL & WARRANTY CARD OPERATIONS CENTER */}
         <section

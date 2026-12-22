@@ -148,8 +148,23 @@
   }
 
   html {
-    scroll-behavior: smooth;
     scroll-padding-top: 10rem;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  a,
+  button,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
   }
 
   body {
@@ -191,6 +206,16 @@
 
   .safe-area-bottom {
     padding-bottom: calc(0.625rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cv-auto {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 480px;
+  }
+
+  .cv-footer {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 360px;
   }
 
   .ui-dialog-overlay[data-state='open'] {

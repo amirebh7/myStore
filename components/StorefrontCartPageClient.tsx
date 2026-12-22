@@ -141,7 +141,7 @@ export default function StorefrontCartPageClient() {
   return (
     <Dialog open={pendingRemovalId !== null} onOpenChange={(open) => { if (!open) setPendingRemovalId(null); }}>
     <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink">
-      <header className="sticky top-0 z-20 border-b border-brand-border bg-brand-surface/95 backdrop-blur">
+      <header className="sticky top-0 z-20 border-b border-brand-border bg-brand-surface md:bg-brand-surface/95 md:backdrop-blur-sm">
         <div className="mx-auto flex h-[68px] max-w-[1360px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
           <Link href="/" className="inline-flex min-w-0 items-center gap-2.5">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-brand-on-primary">

@@ -10,7 +10,6 @@ import {
   Compass,
   Flame,
   Hammer,
-  Headphones,
   Lamp,
   LayoutGrid,
   Menu,
@@ -18,14 +17,11 @@ import {
   PackageCheck,
   Percent,
   Plus,
-  RotateCcw,
   Ruler,
   Search,
-  ShieldCheck,
   ShoppingBag,
   ShoppingCart,
   Trash2,
-  Truck,
   User,
   Wrench,
   X,
@@ -33,8 +29,6 @@ import {
   CheckCircle2,
   ArrowLeft,
 } from 'lucide-react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { auth } from '../src/lib/firebase.ts';
 import { formatToman } from '../lib/jalali.ts';
 import {
   PRODUCT_PROMO_META,
@@ -206,25 +200,6 @@ export default function StorefrontHomeClient({
         }
       })
       .catch(() => null);
-
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        try {
-          const token = await fbUser.getIdToken();
-          const res = await fetch('/api/auth/session', {
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          const json = await res.json();
-          if (json?.authenticated && json.user) {
-            setSessionUser(json.user);
-          }
-        } catch {
-          // Ignore
-        }
-      }
-    });
-
-    return () => unsub();
   }, []);
 
   useEffect(() => {
@@ -582,41 +557,7 @@ export default function StorefrontHomeClient({
     <div dir="rtl" className="min-h-screen flex flex-col bg-brand-canvas text-brand-ink">
       {/* Top Header Stack */}
       <header className="sticky top-0 z-30 bg-brand-surface border-b border-brand-border">
-        {/* 1. Slim Utility Trust & Delivery Bar */}
-        <div className="hidden border-b border-brand-border/70 bg-brand-surface text-xs text-brand-ink-secondary md:block">
-          <div className="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 h-9 flex items-center justify-end gap-4">
-            {/* Trust Highlights */}
-            <div className="hidden md:flex items-center gap-4 text-[11px] lg:text-xs text-brand-ink-secondary">
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <RotateCcw className="w-3.5 h-3.5 text-brand-ink-muted" />
-                <span>۷ روز ضمانت بازگشت</span>
-              </span>
-              <span className="text-brand-border-strong" aria-hidden="true">
-                |
-              </span>
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <ShieldCheck className="w-3.5 h-3.5 text-brand-ink-muted" />
-                <span>ضمانت اصالت کالا</span>
-              </span>
-              <span className="text-brand-border-strong" aria-hidden="true">
-                |
-              </span>
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Truck className="w-3.5 h-3.5 text-brand-ink-muted" />
-                <span>ارسال سریع</span>
-              </span>
-              <span className="text-brand-border-strong" aria-hidden="true">
-                |
-              </span>
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-                <Headphones className="w-3.5 h-3.5 text-brand-ink-muted" />
-                <span>پشتیبانی ۲۴ ساعته</span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* 2. Main Search, Cart & Account Header Row */}
+        {/* Main Search, Cart & Account Header Row */}
         <div className="max-w-[1360px] mx-auto px-3 sm:px-6 lg:px-8 py-3 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           {/* Brand Logo */}
           <Link
@@ -940,7 +881,9 @@ export default function StorefrontHomeClient({
               alt={currentHero.title}
               fill
               priority
-              sizes="100vw"
+              fetchPriority="high"
+              quality={78}
+              sizes="(max-width: 1360px) 100vw, 1360px"
               referrerPolicy="no-referrer"
               className="object-cover object-left"
             />
@@ -1007,7 +950,7 @@ export default function StorefrontHomeClient({
         <section
           id="special-offers"
           aria-label="پیشنهادهای ویژه فروشگاه"
-          className="relative"
+          className="cv-auto relative"
         >
           <div className="flex flex-col items-stretch gap-3.5 sm:flex-row">
             {/* Offer prompt stays full-width on phones so the product carousel remains usable. */}
@@ -1075,7 +1018,10 @@ export default function StorefrontHomeClient({
                               src={imgSrc}
                               alt={item.product.titleFa}
                               fill
-                              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 240px"
+                              loading="lazy"
+                              decoding="async"
+                              quality={75}
+                              sizes="(max-width: 640px) 220px, 240px"
                               referrerPolicy="no-referrer"
                               className="object-cover"
                             />
@@ -1138,7 +1084,7 @@ export default function StorefrontHomeClient({
           id="catalog-grid"
           ref={catalogSectionRef}
           aria-label={viewMode === 'catalog' ? 'کاتالوگ کامل محصولات' : 'محصولات منتخب'}
-          className="space-y-5 pt-2"
+          className="cv-auto space-y-5 pt-2"
         >
           <div className="bg-brand-surface border border-brand-border rounded-2xl p-4 sm:p-5 space-y-4">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1327,7 +1273,10 @@ export default function StorefrontHomeClient({
                             src={imgSrc}
                             alt={item.product.titleFa}
                             fill
-                            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 240px"
+                            loading="lazy"
+                            decoding="async"
+                            quality={75}
+                            sizes="(max-width: 640px) 46vw, (max-width: 1024px) 32vw, 240px"
                             referrerPolicy="no-referrer"
                             className="object-cover"
                           />
@@ -1420,7 +1369,7 @@ export default function StorefrontHomeClient({
           role="dialog"
           aria-modal="true"
           aria-label="سبد خرید فروشگاه"
-          className="fixed inset-0 z-50 flex justify-end bg-[var(--brand-overlay)] backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 flex justify-end bg-[var(--brand-overlay)] md:backdrop-blur-[2px]"
         >
           <div
             className="flex-1"
@@ -1428,7 +1377,7 @@ export default function StorefrontHomeClient({
             aria-hidden="true"
           />
 
-          <aside className="flex h-dvh w-full max-w-md flex-col justify-between border-r border-brand-border bg-brand-surface shadow-2xl">
+          <aside className="flex h-dvh w-full max-w-md flex-col justify-between overscroll-contain border-r border-brand-border bg-brand-surface shadow-2xl">
             {/* Drawer Header */}
             <div className="px-5 py-4 border-b border-brand-border flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -1472,7 +1421,10 @@ export default function StorefrontHomeClient({
                           src={imgSrc}
                           alt={c.titleFa}
                           fill
-                          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, (max-width: 1280px) 33vw, 240px"
+                          loading="lazy"
+                          decoding="async"
+                          quality={70}
+                          sizes="80px"
                           referrerPolicy="no-referrer"
                           className="object-cover"
                         />

@@ -8,6 +8,7 @@ import type { LaunchSiteSettingsRecord } from '../../lib/launch/trust-and-backup
 import {
   buildDefaultStorefrontSnapshot,
   buildMergedHierarchicalCategories,
+  pickPublicStorefrontSnapshot,
 } from '../../lib/catalog/storefront-data.ts';
 
 export const dynamic = 'force-dynamic';
@@ -48,7 +49,7 @@ export default async function ProductCatalogPage({
         JSON.stringify(foundationRes.value)
       ) as FoundationSnapshot;
       if (parsed.products && parsed.products.length > 0) {
-        snapshot = parsed;
+        snapshot = pickPublicStorefrontSnapshot(parsed);
       }
     } catch {
       // Keep the default catalog if the database snapshot is malformed.

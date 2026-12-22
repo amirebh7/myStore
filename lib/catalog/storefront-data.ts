@@ -755,3 +755,22 @@ export function buildDefaultStorefrontSnapshot(): FoundationSnapshot {
     auditLogs: [],
   };
 }
+
+/**
+ * کوچک‌سازی خروجی SSR ویترین عمومی: فقط داده‌های موردنیاز کاتالوگ (دسته‌بندی، محصول، تنوع، موجودی)
+ * به کلاینت ارسال می‌شود تا حجم HTML/RSC در موبایل کاهش یابد و داده داخلی/مدیریتی منتقل نشود.
+ */
+export function pickPublicStorefrontSnapshot(
+  snapshot: FoundationSnapshot
+): FoundationSnapshot {
+  return {
+    vendors: [],
+    warehouses: [],
+    categories: snapshot.categories || [],
+    products: snapshot.products || [],
+    variants: snapshot.variants || [],
+    stocks: snapshot.stocks || [],
+    orders: [],
+    auditLogs: [],
+  };
+}

@@ -342,6 +342,9 @@ export default function ProductDetailClient({
               src={product.imagePath}
               alt={product.titleFa}
               fill
+              priority
+              fetchPriority="high"
+              quality={78}
               sizes="(max-width: 1024px) 100vw, 50vw"
               className="object-cover"
             />
@@ -849,7 +852,7 @@ export default function ProductDetailClient({
       )}
 
       {/* Mobile-First Sticky Bottom Buy Bar (<= 15% mobile height, 48px primary CTA) */}
-      <div className="safe-area-bottom md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3">
+      <div className="safe-area-bottom md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white border-t border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-[11px] text-slate-500 truncate">
             {activeVariant?.colorFa || product.brandFa}

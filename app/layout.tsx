@@ -6,11 +6,6 @@ import { getSiteBaseUrl } from '../lib/seo/seo-and-feeds.ts';
 const vazirmatn = localFont({
   src: [
     {
-      path: './fonts/vazir/Vazirmatn-Light.woff2',
-      weight: '300',
-      style: 'normal',
-    },
-    {
       path: './fonts/vazir/Vazirmatn-Regular.woff2',
       weight: '400',
       style: 'normal',
@@ -38,6 +33,8 @@ const vazirmatn = localFont({
   ],
   variable: '--font-vazirmatn',
   display: 'swap',
+  // Prevent all 5 font weights (~250 KB) from competing with mobile LCP hero image on initial load.
+  preload: false,
   fallback: ['Tahoma', 'Arial', 'sans-serif'],
 });
 
