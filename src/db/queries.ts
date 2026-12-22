@@ -50,6 +50,10 @@ import {
   maskSessionTokenPreview,
   storeFileOnRunflareLiaraVolume,
 } from '../../lib/security/rbac-and-storage.ts';
+import {
+  isLiveSmsConfigured,
+  sendAuthSmsOtp,
+} from '../../lib/notifications/auth-delivery.ts';
 
 /**
  * ثبت یا به‌روزرسانی امن کاربر با Upsert (مطابق الزام هم‌زمانی Cloud SQL)
@@ -1636,6 +1640,12 @@ export async function requestOtpForPhone(params: {
     const phone = phoneReport.normalized;
 
     const isProd = process.env.NODE_ENV === 'production';
+    if (isProd && !params.simulateFloodAttack && !isLiveSmsConfigured()) {
+      throw new Error(
+        'درگاه پیامک (KAVENEGAR_API_KEY یا SMSIR_API_KEY + SMSIR_TEMPLATE_ID) در تنظیمات سرور پیکربندی نشده است.'
+      );
+    }
+
     const randomCode = String(crypto.randomInt(10000, 99999));
     const codeHash = hashOtpCode(randomCode, phone);
     const expiresAt = new Date(Date.now() + 2 * 60 * 1000);
@@ -1725,6 +1735,11 @@ export async function requestOtpForPhone(params: {
       return inserted;
     });
 
+    const smsResult = await sendAuthSmsOtp(phone, randomCode);
+    if (isProd && !smsResult.sent) {
+      throw new Error(smsResult.reasonFa || 'ارسال پیامک تایید با خطا مواجه شد.');
+    }
+
     return {
       otpRequest: createdOtp,
       normalizedPhone: phone,
@@ -1734,7 +1749,9 @@ export async function requestOtpForPhone(params: {
     if (
       error instanceof Error &&
       (error.message.includes('سد ضدتقلب') ||
-        error.message.includes('شماره موبایل'))
+        error.message.includes('شماره موبایل') ||
+        error.message.includes('درگاه پیامک') ||
+        error.message.includes('پیامک تایید'))
     ) {
       throw error;
     }

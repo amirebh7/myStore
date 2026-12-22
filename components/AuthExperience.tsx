@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowRight,
+  CheckCircle2,
   ChevronLeft,
   Eye,
   EyeOff,
@@ -17,7 +18,7 @@ import {
 } from '../lib/validators/iranian-zod.ts';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const OTP_RESEND_SECONDS = 120;
+const DEFAULT_RESEND_SECONDS = 120;
 const PERSIAN_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
 
 interface AuthExperienceProps {
@@ -27,6 +28,14 @@ interface AuthExperienceProps {
 interface AuthApiResponse {
   ok?: boolean;
   error?: string;
+  messageFa?: string;
+  step?: 'PASSWORD' | 'OTP';
+  hasPassword?: boolean;
+  identifierType?: 'phone' | 'email';
+  normalizedIdentifier?: string;
+  fallbackToOtp?: boolean;
+  resendSeconds?: number;
+  sandboxCodePreview?: string;
   otpResult?: {
     otpRequest?: {
       sandboxCodePreview?: string;
@@ -68,15 +77,12 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
   const router = useRouter();
   const redirectTarget = sanitizeNextPath(nextPath);
 
-  const [step, setStep] = useState<'identifier' | 'verify'>('identifier');
-  const [verifyMethod, setVerifyMethod] = useState<'password' | 'otp'>('password');
-  const [passwordIntent, setPasswordIntent] = useState<'login' | 'register'>('login');
-
+  const [step, setStep] = useState<'identifier' | 'password' | 'otp'>('identifier');
   const [identifier, setIdentifier] = useState('');
   const [normalizedIdentifier, setNormalizedIdentifier] = useState('');
   const [identifierType, setIdentifierType] = useState<'phone' | 'email'>('phone');
+  const [canUsePassword, setCanUsePassword] = useState(false);
 
-  const [fullNameFa, setFullNameFa] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -86,23 +92,23 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (step !== 'verify' || verifyMethod !== 'otp' || secondsLeft <= 0) {
+    if (step !== 'otp' || secondsLeft <= 0) {
       return;
     }
     const timer = window.setInterval(() => {
       setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [step, verifyMethod, secondsLeft]);
+  }, [step, secondsLeft]);
 
   const handleBack = () => {
     setError(null);
-    if (step === 'verify') {
+    setInfoMessage(null);
+    if (step !== 'identifier') {
       setStep('identifier');
-      setVerifyMethod('password');
-      setPasswordIntent('login');
       setPassword('');
       setOtpCode('');
       setSandboxCodeHint(null);
@@ -115,9 +121,10 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
     }
   };
 
-  const handleIdentifierSubmit = (e: React.FormEvent) => {
+  const handleIdentifierSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
 
     const cleaned = normalizePersianDigits(identifier).trim();
     if (!cleaned) {
@@ -132,24 +139,59 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
         setError(check.reasonFa);
         return;
       }
-      setNormalizedIdentifier(check.normalized);
-      setIdentifierType('phone');
-    } else if (EMAIL_REGEX.test(cleaned.toLowerCase())) {
-      setNormalizedIdentifier(cleaned.toLowerCase());
-      setIdentifierType('email');
-    } else {
+    } else if (!EMAIL_REGEX.test(cleaned.toLowerCase())) {
       setError('لطفا یک شماره موبایل معتبر (09xxxxxxxxx) یا ایمیل صحیح وارد کنید.');
       return;
     }
 
-    // حالت پیش‌فرض مرحله دوم همیشه رمز عبور است.
-    setVerifyMethod('password');
-    setPasswordIntent('login');
-    setStep('verify');
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/credentials', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'CHECK_IDENTIFIER',
+          identifier: cleaned,
+        }),
+      });
+      const json = await readJsonSafely(res);
+      if (!json) {
+        throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
+      }
+      if (!res.ok || !json.ok || !json.normalizedIdentifier || !json.identifierType) {
+        throw new Error(json.error || 'خطا در بررسی اطلاعات ورود.');
+      }
+
+      setNormalizedIdentifier(json.normalizedIdentifier);
+      setIdentifierType(json.identifierType);
+      setCanUsePassword(Boolean(json.hasPassword));
+
+      if (json.step === 'PASSWORD') {
+        setPassword('');
+        setStep('password');
+      } else {
+        const preview = json.sandboxCodePreview ?? null;
+        setSandboxCodeHint(preview);
+        setOtpCode(preview || '');
+        setSecondsLeft(json.resendSeconds ?? DEFAULT_RESEND_SECONDS);
+        setStep('otp');
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'ارتباط با سرور با خطا مواجه شد.'
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const requestOtp = async (phone: string): Promise<boolean> => {
+  const requestSmsOtp = async (phone: string): Promise<boolean> => {
     setError(null);
+    setInfoMessage(null);
     setBusy(true);
     try {
       const res = await fetch('/api/bff/auth/otp', {
@@ -170,13 +212,13 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
         throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
       }
       if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'خطا در ارسال کد یکبار مصرف.');
+        throw new Error(json.error || 'خطا در ارسال کد یکبار مصرف پیامکی.');
       }
 
       const preview = json.otpResult?.otpRequest?.sandboxCodePreview ?? null;
       setSandboxCodeHint(preview);
       setOtpCode(preview || '');
-      setSecondsLeft(OTP_RESEND_SECONDS);
+      setSecondsLeft(DEFAULT_RESEND_SECONDS);
       return true;
     } catch (err) {
       setError(
@@ -188,34 +230,105 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
     }
   };
 
-  const handleSwitchToOtp = async () => {
-    if (identifierType !== 'phone') {
-      setError('ورود با کد یکبار مصرف فقط برای شماره موبایل فعال است.');
-      return;
+  const requestEmailOtp = async (email: string): Promise<boolean> => {
+    setError(null);
+    setInfoMessage(null);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/credentials', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'REQUEST_EMAIL_OTP',
+          identifier: email,
+        }),
+      });
+      const json = await readJsonSafely(res);
+      if (!json) {
+        throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
+      }
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ارسال کد تایید به ایمیل.');
+      }
+
+      const preview = json.sandboxCodePreview ?? null;
+      setSandboxCodeHint(preview);
+      setOtpCode(preview || '');
+      setSecondsLeft(json.resendSeconds ?? DEFAULT_RESEND_SECONDS);
+      return true;
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'امکان ارسال ایمیل در این لحظه وجود ندارد.'
+      );
+      return false;
+    } finally {
+      setBusy(false);
     }
-    setVerifyMethod('otp');
+  };
+
+  const handleSwitchToOtp = async () => {
+    if (identifierType !== 'phone') return;
     if (secondsLeft <= 0) {
-      await requestOtp(normalizedIdentifier);
+      const sent = await requestSmsOtp(normalizedIdentifier);
+      if (sent) setStep('otp');
     } else {
       setError(null);
+      setInfoMessage(null);
+      setStep('otp');
+    }
+  };
+
+  const handleForgotEmailPassword = async () => {
+    if (identifierType !== 'email') return;
+    setError(null);
+    setInfoMessage(null);
+    setBusy(true);
+    try {
+      const res = await fetch('/api/auth/credentials', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'BFF-Client',
+        },
+        body: JSON.stringify({
+          action: 'EMAIL_RECOVERY',
+          identifier: normalizedIdentifier,
+        }),
+      });
+      const json = await readJsonSafely(res);
+      if (!json) {
+        throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
+      }
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || 'خطا در ارسال رمز به ایمیل.');
+      }
+
+      setInfoMessage(
+        json.sandboxCodePreview
+          ? `${json.messageFa || 'رمز یکبار مصرف به ایمیل ارسال شد.'} (کد تست: ${json.sandboxCodePreview})`
+          : json.messageFa || 'رمز عبور یکبار مصرف به ایمیل شما ارسال شد.'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'امکان ارسال ایمیل در این لحظه وجود ندارد.'
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
 
-    if (passwordIntent === 'register') {
-      if (fullNameFa.trim().length < 3) {
-        setError('نام و نام خانوادگی باید حداقل ۳ کاراکتر باشد.');
-        return;
-      }
-      if (password.length < 8) {
-        setError('رمز عبور ثبت‌نام باید حداقل ۸ کاراکتر باشد.');
-        return;
-      }
-    } else if (password.length < 6) {
-      setError('رمز عبور را به‌صورت صحیح وارد کنید.');
+    if (!password) {
+      setError('رمز عبور را وارد کنید.');
       return;
     }
 
@@ -229,12 +342,9 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
           'X-Requested-With': 'BFF-Client',
         },
         body: JSON.stringify({
-          action: passwordIntent === 'register' ? 'REGISTER' : 'LOGIN',
-          fullNameFa: passwordIntent === 'register' ? fullNameFa.trim() : undefined,
+          action: 'LOGIN',
           identifier: normalizedIdentifier,
           password,
-          rememberMe: true,
-          acceptedTerms: passwordIntent === 'register' ? true : undefined,
         }),
       });
 
@@ -242,8 +352,22 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
       if (!json) {
         throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
       }
+
       if (!res.ok || !json.ok) {
-        throw new Error(json.error || 'خطا در تایید اطلاعات ورود.');
+        if (json.fallbackToOtp && identifierType === 'phone') {
+          const preview = json.sandboxCodePreview ?? null;
+          setSandboxCodeHint(preview);
+          setOtpCode(preview || '');
+          setSecondsLeft(json.resendSeconds ?? DEFAULT_RESEND_SECONDS);
+          setPassword('');
+          setError(
+            json.error ||
+              'رمز عبور واردشده اشتباه است؛ کد تایید برای شماره شما پیامک شد.'
+          );
+          setStep('otp');
+          return;
+        }
+        throw new Error(json.error || 'رمز عبور واردشده نادرست است.');
       }
 
       router.push(redirectTarget);
@@ -260,6 +384,7 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
   const handleOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
 
     const normalizedCode = normalizePersianDigits(otpCode).trim();
     if (!/^\d{5}$/.test(normalizedCode)) {
@@ -269,19 +394,35 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
 
     setBusy(true);
     try {
-      const res = await fetch('/api/bff/auth/otp', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'BFF-Client',
-        },
-        body: JSON.stringify({
-          action: 'VERIFY_OTP',
-          phone: normalizedIdentifier,
-          otpCode: normalizedCode,
-        }),
-      });
+      const res =
+        identifierType === 'phone'
+          ? await fetch('/api/bff/auth/otp', {
+              method: 'POST',
+              credentials: 'include',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'BFF-Client',
+              },
+              body: JSON.stringify({
+                action: 'VERIFY_OTP',
+                phone: normalizedIdentifier,
+                otpCode: normalizedCode,
+              }),
+            })
+          : await fetch('/api/auth/credentials', {
+              method: 'POST',
+              credentials: 'include',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'BFF-Client',
+              },
+              body: JSON.stringify({
+                action: 'VERIFY_EMAIL_OTP',
+                identifier: normalizedIdentifier,
+                code: normalizedCode,
+              }),
+            });
+
       const json = await readJsonSafely(res);
       if (!json) {
         throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
@@ -308,7 +449,7 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
         <button
           type="button"
           onClick={handleBack}
-          aria-label={step === 'verify' ? 'بازگشت به مرحله قبل' : 'بازگشت'}
+          aria-label={step === 'identifier' ? 'بازگشت' : 'بازگشت به مرحله قبل'}
           className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[#0c0c0c] hover:bg-[#f2f2f2] transition-colors cursor-pointer"
         >
           <ArrowRight className="h-6 w-6" strokeWidth={2} />
@@ -352,7 +493,7 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                 لطفا شماره موبایل یا ایمیل خود را وارد کنید
               </p>
 
-              {/* Floating-label outlined input matching Image 1 */}
+              {/* Single Field: Mobile or Email (Image 1) */}
               <div className="relative mt-6">
                 <label
                   htmlFor="auth-identifier"
@@ -387,9 +528,11 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
 
               <button
                 type="submit"
-                className="mt-6 h-12 w-full rounded-lg bg-[#ef394e] hover:bg-[#e03146] text-white text-sm font-bold transition-colors cursor-pointer"
+                disabled={busy}
+                className="mt-6 h-12 w-full rounded-lg bg-[#ef394e] hover:bg-[#e03146] text-white text-sm font-bold flex items-center justify-center gap-2 transition-colors disabled:opacity-60 cursor-pointer"
               >
-                ورود به فولاد و قله
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>ورود به فولاد و قله</span>
               </button>
 
               <p className="mt-4 text-[11px] text-[#62666d] leading-6">
@@ -410,75 +553,33 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                 است
               </p>
             </form>
-          ) : verifyMethod === 'password' ? (
+          ) : step === 'password' ? (
             <form onSubmit={handlePasswordSubmit} noValidate>
               <h1 className="text-[19px] font-bold text-[#0c0c0c] leading-8">
-                {passwordIntent === 'register'
-                  ? 'ایجاد حساب کاربری'
-                  : 'رمز عبور را وارد کنید'}
+                رمز عبور را وارد کنید
               </h1>
               <p className="mt-2 text-xs text-[#62666d] leading-6">
-                {passwordIntent === 'register' ? (
-                  <>
-                    اطلاعات زیر را برای ثبت‌نام با{' '}
-                    <span dir="ltr" className="font-mono text-[#3f4064]">
-                      {normalizedIdentifier}
-                    </span>{' '}
-                    تکمیل کنید
-                  </>
-                ) : (
-                  <>
-                    رمز عبور حساب{' '}
-                    <span dir="ltr" className="font-mono text-[#3f4064]">
-                      {normalizedIdentifier}
-                    </span>{' '}
-                    را وارد کنید
-                  </>
-                )}
+                رمز عبور حساب{' '}
+                <span dir="ltr" className="font-mono text-[#3f4064]">
+                  {normalizedIdentifier}
+                </span>{' '}
+                را وارد کنید
               </p>
 
-              {passwordIntent === 'register' && (
-                <div className="relative mt-5">
-                  <label
-                    htmlFor="auth-fullname"
-                    className="absolute -top-2.5 right-3 bg-white px-1.5 text-[11px] font-semibold text-[#3f4064]"
-                  >
-                    نام و نام خانوادگی
-                  </label>
-                  <input
-                    id="auth-fullname"
-                    type="text"
-                    autoComplete="name"
-                    value={fullNameFa}
-                    onChange={(e) => {
-                      setFullNameFa(e.target.value);
-                      if (error) setError(null);
-                    }}
-                    className="h-12 w-full rounded-lg border border-[#c0c2c5] bg-white px-3.5 text-sm text-[#0c0c0c] outline-none transition-colors focus:border-[#19bfd3]"
-                  />
-                </div>
-              )}
-
+              {/* Single Field: Password */}
               <div className="relative mt-5">
                 <input
                   id="auth-password"
                   type={showPassword ? 'text' : 'password'}
-                  autoComplete={
-                    passwordIntent === 'register' ? 'new-password' : 'current-password'
-                  }
+                  autoComplete="current-password"
                   autoFocus
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
                     if (error) setError(null);
                   }}
-                  placeholder={
-                    passwordIntent === 'register'
-                      ? 'رمز عبور (حداقل ۸ کاراکتر)'
-                      : 'رمز عبور'
-                  }
                   aria-label="رمز عبور"
-                  className="h-12 w-full rounded-lg border border-[#c0c2c5] bg-white pr-3.5 pl-11 text-sm text-[#0c0c0c] placeholder:text-[#a1a3a8] outline-none transition-colors focus:border-[#19bfd3]"
+                  className="h-12 w-full rounded-lg border border-[#c0c2c5] bg-white pr-3.5 pl-11 text-sm text-[#0c0c0c] outline-none transition-colors focus:border-[#19bfd3]"
                 />
                 <button
                   type="button"
@@ -494,8 +595,8 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                 </button>
               </div>
 
-              {/* Switch link directly under input (matching Image 2 placement) */}
-              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+              {/* Action link directly below password input */}
+              <div className="mt-3.5 flex items-center justify-start">
                 {identifierType === 'phone' ? (
                   <button
                     type="button"
@@ -507,24 +608,27 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                     <ChevronLeft className="h-4 w-4" />
                   </button>
                 ) : (
-                  <span />
+                  <button
+                    type="button"
+                    onClick={handleForgotEmailPassword}
+                    disabled={busy}
+                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#19bfd3] hover:text-[#008eb2] transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <span>فراموشی رمز عبور (ارسال رمز به ایمیل)</span>
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setPasswordIntent((prev) =>
-                      prev === 'login' ? 'register' : 'login'
-                    );
-                  }}
-                  className="text-xs text-[#62666d] hover:text-[#0c0c0c] transition-colors cursor-pointer"
-                >
-                  {passwordIntent === 'login'
-                    ? 'حساب کاربری جدید؟ ثبت‌نام'
-                    : 'حساب دارید؟ ورود'}
-                </button>
               </div>
+
+              {infoMessage && (
+                <p
+                  role="status"
+                  className="mt-3 flex items-start gap-1.5 text-xs text-[#00854d] leading-5"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{infoMessage}</span>
+                </p>
+              )}
 
               {error && (
                 <p
@@ -551,13 +655,26 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                 کد تایید را وارد کنید
               </h1>
               <p className="mt-2 text-xs text-[#62666d] leading-6">
-                کد تایید برای شماره{' '}
-                <span dir="ltr" className="font-mono text-[#3f4064]">
-                  {normalizedIdentifier}
-                </span>{' '}
-                پیامک شد
+                {identifierType === 'phone' ? (
+                  <>
+                    کد تایید برای شماره{' '}
+                    <span dir="ltr" className="font-mono text-[#3f4064]">
+                      {normalizedIdentifier}
+                    </span>{' '}
+                    پیامک شد
+                  </>
+                ) : (
+                  <>
+                    کد تایید برای ایمیل{' '}
+                    <span dir="ltr" className="font-mono text-[#3f4064]">
+                      {normalizedIdentifier}
+                    </span>{' '}
+                    ارسال شد
+                  </>
+                )}
               </p>
 
+              {/* Single Field: 5-digit OTP Code (Image 2) */}
               <div className="mt-5">
                 <input
                   id="auth-otp"
@@ -569,7 +686,9 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                   maxLength={5}
                   value={otpCode}
                   onChange={(e) => {
-                    const digits = normalizePersianDigits(e.target.value).replace(/\D/g, '').slice(0, 5);
+                    const digits = normalizePersianDigits(e.target.value)
+                      .replace(/\D/g, '')
+                      .slice(0, 5);
                     setOtpCode(digits);
                     if (error) setError(null);
                   }}
@@ -586,22 +705,25 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                 )}
               </div>
 
-              {/* Switch back to password directly under input (matching Image 2) */}
-              <div className="mt-3.5 flex items-center justify-start">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setVerifyMethod('password');
-                  }}
-                  className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#19bfd3] hover:text-[#008eb2] transition-colors cursor-pointer"
-                >
-                  <span>ورود با رمز عبور</span>
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-              </div>
+              {/* Switch back to password directly under input (Image 2) */}
+              {identifierType === 'phone' && canUsePassword && (
+                <div className="mt-3.5 flex items-center justify-start">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setInfoMessage(null);
+                      setStep('password');
+                    }}
+                    className="inline-flex items-center gap-0.5 text-xs font-semibold text-[#19bfd3] hover:text-[#008eb2] transition-colors cursor-pointer"
+                  >
+                    <span>ورود با رمز عبور</span>
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
 
-              {/* Countdown Timer (matching Image 2 centered placement) */}
+              {/* Countdown Timer (centered, Image 2) */}
               <div className="mt-6 text-center text-xs">
                 {secondsLeft > 0 ? (
                   <p className="text-[#62666d] tabular-nums">
@@ -611,7 +733,11 @@ export default function AuthExperience({ nextPath }: AuthExperienceProps) {
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => requestOtp(normalizedIdentifier)}
+                    onClick={() =>
+                      identifierType === 'phone'
+                        ? requestSmsOtp(normalizedIdentifier)
+                        : requestEmailOtp(normalizedIdentifier)
+                    }
                     className="font-semibold text-[#19bfd3] hover:text-[#008eb2] transition-colors cursor-pointer disabled:opacity-60"
                   >
                     دریافت مجدد کد
