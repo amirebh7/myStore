@@ -493,7 +493,7 @@ export default function RoleDashboardShell({
       }
       if (!res.ok || !json.ok) throw new Error(json.error || 'حذف دسته انجام نشد.');
       if (Array.isArray(json.categories)) setCategories(json.categories);
-      setCatFeedback({ type: 'success', text: json.messageFa });
+      setCatFeedback({ type: 'success', text: json.messageFa || 'دسته‌بندی حذف شد.' });
     } catch (err) {
       setCatFeedback({
         type: 'error',
