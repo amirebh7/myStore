@@ -1,6 +1,5 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { adminAuth } from '../../../../src/lib/firebase-admin.ts';
 import { db } from '../../../../src/db/index.ts';
 import { authSessions } from '../../../../src/db/schema.ts';
 import { getOrCreateUser } from '../../../../src/db/queries.ts';
@@ -14,6 +13,9 @@ import {
   extractTrustedClientIp,
   verifyBffCsrfHeaders,
 } from '../../../../lib/security/request-guards.ts';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
@@ -38,6 +40,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { adminAuth } = await import('../../../../src/lib/firebase-admin.ts');
     const decoded = await adminAuth.verifyIdToken(token, true);
     const email = (decoded.email || `${decoded.uid}@user.local`).toLowerCase();
     const configuredOwner = process.env.INITIAL_OWNER_EMAIL?.trim().toLowerCase();

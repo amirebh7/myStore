@@ -93,6 +93,32 @@ interface RoleDashboardShellProps {
   initialEcosystem: ChapterEighteenSnapshot | null;
 }
 
+async function readApiJsonSafely(res: Response): Promise<{
+  ok?: boolean;
+  error?: string;
+  authenticated?: boolean;
+  user?: DashboardUser | null;
+  messageFa?: string;
+  categories?: HierarchicalCategory[];
+} | null> {
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    return null;
+  }
+  try {
+    return (await res.json()) as {
+      ok?: boolean;
+      error?: string;
+      authenticated?: boolean;
+      user?: DashboardUser | null;
+      messageFa?: string;
+      categories?: HierarchicalCategory[];
+    };
+  } catch {
+    return null;
+  }
+}
+
 export default function RoleDashboardShell({
   initialSnapshot,
   initialCategories,
@@ -167,7 +193,7 @@ export default function RoleDashboardShell({
   const loadSession = async () => {
     try {
       const res = await fetch('/api/auth/session', { credentials: 'include' });
-      const json = await res.json();
+      const json = await readApiJsonSafely(res);
       if (json?.authenticated && json.user) {
         setUser(json.user);
         setProfileName(json.user.fullNameFa || '');
@@ -187,7 +213,7 @@ export default function RoleDashboardShell({
     const init = async () => {
       try {
         const res = await fetch('/api/auth/session', { credentials: 'include' });
-        const json = await res.json();
+        const json = await readApiJsonSafely(res);
         if (!active) return;
         if (json?.authenticated && json.user) {
           setUser(json.user);
@@ -221,7 +247,7 @@ export default function RoleDashboardShell({
           const res = await fetch('/api/auth/session', {
             headers: { Authorization: `Bearer ${token}` },
           });
-          const json = await res.json();
+          const json = await readApiJsonSafely(res);
           if (json?.authenticated && json.user) {
             setUser(json.user);
             setProfileName(json.user.fullNameFa || '');
@@ -252,13 +278,21 @@ export default function RoleDashboardShell({
           passcode: adminPasscodeInput,
         }),
       });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
+      const json = await readApiJsonSafely(res);
+      if (!json) {
+        throw new Error(
+          `سرور به‌جای پاسخ JSON صفحه HTML برگرداند (کد HTTP ${res.status}). لطفاً لاگ سرویس و متغیرهای محیطی سرور را بررسی کنید.`
+        );
+      }
+      if (!res.ok || !json.ok || !json.user) {
         throw new Error(json.error || 'خطا در تایید دسترسی مدیریت.');
       }
       setUser(json.user);
       setAdminPasscodeInput('');
-      setAuthFeedback({ type: 'success', text: json.messageFa });
+      setAuthFeedback({
+        type: 'success',
+        text: json.messageFa || 'دسترسی پنل مدیریت فعال شد.',
+      });
     } catch (err) {
       setAuthFeedback({
         type: 'error',
@@ -283,15 +317,23 @@ export default function RoleDashboardShell({
           'X-Requested-With': 'BFF-Client',
         },
       });
-      const syncJson = await syncRes.json();
+      const syncJson = await readApiJsonSafely(syncRes);
+      if (!syncJson) {
+        throw new Error(
+          `پاسخ سرور در همگام‌سازی گوگل نامعتبر بود (کد HTTP ${syncRes.status}).`
+        );
+      }
       if (!syncRes.ok || !syncJson.ok) {
         throw new Error(syncJson.error || 'خطا در همگام‌سازی حساب.');
       }
       await loadSession();
-    } catch {
+    } catch (err) {
       setAuthFeedback({
         type: 'error',
-        text: 'فرآیند ورود با گوگل لغو شد یا با خطا مواجه گردید.',
+        text:
+          err instanceof Error && err.message
+            ? err.message
+            : 'فرآیند ورود با گوگل لغو شد یا با خطا مواجه گردید.',
       });
     } finally {
       setAuthBusy(false);
@@ -394,7 +436,10 @@ export default function RoleDashboardShell({
           requiresSerialTracking: catSerialRequired,
         }),
       });
-      const json = await res.json();
+      const json = await readApiJsonSafely(res);
+      if (!json) {
+        throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
+      }
       if (!res.ok || !json.ok) {
         throw new Error(json.error || 'خطا در ایجاد دسته‌بندی جدید.');
       }
@@ -405,7 +450,7 @@ export default function RoleDashboardShell({
       setCatSlug('');
       setCatParentSlug('');
       setCatEditingSlug(null);
-      setCatFeedback({ type: 'success', text: json.messageFa });
+      setCatFeedback({ type: 'success', text: json.messageFa || 'دسته‌بندی ذخیره شد.' });
     } catch (err) {
       setCatFeedback({
         type: 'error',
@@ -442,7 +487,10 @@ export default function RoleDashboardShell({
         },
         body: JSON.stringify({ action: 'DELETE_CATEGORY', slug: category.slug }),
       });
-      const json = await res.json();
+      const json = await readApiJsonSafely(res);
+      if (!json) {
+        throw new Error(`پاسخ سرور نامعتبر بود (کد HTTP ${res.status}).`);
+      }
       if (!res.ok || !json.ok) throw new Error(json.error || 'حذف دسته انجام نشد.');
       if (Array.isArray(json.categories)) setCategories(json.categories);
       setCatFeedback({ type: 'success', text: json.messageFa });

@@ -18,6 +18,7 @@ const nextConfig: NextConfig = {
     imageSizes: [64, 96, 128, 192, 256, 384],
   },
   output: 'standalone',
+  serverExternalPackages: ['firebase-admin', 'pg', 'sharp'],
   async headers() {
     const isProd = process.env.NODE_ENV === 'production';
     const csp = [

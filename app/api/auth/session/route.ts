@@ -4,7 +4,6 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '../../../../src/db/index.ts';
 import { authSessions, users } from '../../../../src/db/schema.ts';
-import { adminAuth } from '../../../../src/lib/firebase-admin.ts';
 import {
   buildBffClearCookieHeader,
   buildBffHttpOnlyCookieHeader,
@@ -26,6 +25,9 @@ import {
   extractTrustedClientIp,
   verifyBffCsrfHeaders,
 } from '../../../../lib/security/request-guards.ts';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 const sessionActionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('LOGOUT') }),
@@ -105,6 +107,7 @@ export async function GET(req: NextRequest) {
       const idToken = authHeader.slice('Bearer '.length).trim();
       if (idToken) {
         try {
+          const { adminAuth } = await import('../../../../src/lib/firebase-admin.ts');
           const decoded = await adminAuth.verifyIdToken(idToken, true);
           const ownerEmail = (decoded.email || '').toLowerCase();
           const configuredOwner = process.env.INITIAL_OWNER_EMAIL?.trim().toLowerCase();
