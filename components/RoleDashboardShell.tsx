@@ -567,6 +567,46 @@ export default function RoleDashboardShell({
     [cartItems]
   );
 
+  const selectAdminSection = (sectionId: string) => {
+    setActiveAdminSection(sectionId);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const nextHash = `#${sectionId}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawHash = window.location.hash.replace(/^#/, '').trim();
+    if (rawHash && findAdminNavSection(rawHash)) {
+      setActiveAdminSection(rawHash);
+    }
+  }, []);
+
+  const filteredNavGroups = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    return ADMIN_NAV_GROUPS.map((group) => {
+      const matchedItems = q
+        ? group.items.filter(
+            (item) =>
+              item.title.toLowerCase().includes(q) ||
+              item.description.toLowerCase().includes(q) ||
+              item.keywords.toLowerCase().includes(q)
+          )
+        : group.items;
+      return { ...group, items: matchedItems };
+    }).filter((group) => group.items.length > 0);
+  }, [sidebarSearch]);
+
+  const activeNavMeta = useMemo(
+    () => findAdminNavSection(activeAdminSection),
+    [activeAdminSection]
+  );
+
   if (loadingSession) {
     return (
       <div
@@ -699,46 +739,6 @@ export default function RoleDashboardShell({
       </div>
     );
   }
-
-  const selectAdminSection = (sectionId: string) => {
-    setActiveAdminSection(sectionId);
-    setMobileMenuOpen(false);
-    if (typeof window !== 'undefined') {
-      const nextHash = `#${sectionId}`;
-      if (window.location.hash !== nextHash) {
-        window.history.replaceState(null, '', nextHash);
-      }
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const rawHash = window.location.hash.replace(/^#/, '').trim();
-    if (rawHash && findAdminNavSection(rawHash)) {
-      setActiveAdminSection(rawHash);
-    }
-  }, []);
-
-  const filteredNavGroups = useMemo(() => {
-    const q = sidebarSearch.trim().toLowerCase();
-    return ADMIN_NAV_GROUPS.map((group) => {
-      const matchedItems = q
-        ? group.items.filter(
-            (item) =>
-              item.title.toLowerCase().includes(q) ||
-              item.description.toLowerCase().includes(q) ||
-              item.keywords.toLowerCase().includes(q)
-          )
-        : group.items;
-      return { ...group, items: matchedItems };
-    }).filter((group) => group.items.length > 0);
-  }, [sidebarSearch]);
-
-  const activeNavMeta = useMemo(
-    () => findAdminNavSection(activeAdminSection),
-    [activeAdminSection]
-  );
 
   /* 2. ADMIN / STAFF DASHBOARD VIEW */
   if (user.isAdmin) {
