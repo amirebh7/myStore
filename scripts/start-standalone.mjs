@@ -1,11 +1,21 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ensureDatabaseSchema } from './db-push-lite.mjs';
 import { seedCatalogImages } from './seed-volume-images.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
 process.env.NODE_ENV = 'production';
+
+try {
+  await ensureDatabaseSchema();
+} catch (err) {
+  console.error(
+    '[start-standalone] Database schema sync failed; continuing server startup:',
+    err instanceof Error ? err.message : err
+  );
+}
 
 try {
   await seedCatalogImages('standalone');
