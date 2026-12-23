@@ -22,14 +22,16 @@ function loadPgClient() {
 }
 
 export async function ensureDatabaseSchema() {
+  const connectionString =
+    process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim();
   const host = process.env.SQL_HOST?.trim();
   const database = process.env.SQL_DB_NAME?.trim();
   const user = (process.env.SQL_ADMIN_USER || process.env.SQL_USER)?.trim();
   const password = (process.env.SQL_ADMIN_PASSWORD || process.env.SQL_PASSWORD)?.trim();
 
-  if (!host || !database || !user || !password) {
+  if (!connectionString && (!host || !database || !user || !password)) {
     console.warn(
-      '[db-push-lite] Skipping schema sync because SQL_HOST, SQL_DB_NAME, SQL_USER/SQL_ADMIN_USER, or SQL_PASSWORD/SQL_ADMIN_PASSWORD is not set.'
+      '[db-push-lite] Skipping schema sync because SQL_HOST, SQL_DB_NAME, SQL_USER/SQL_ADMIN_USER, or SQL_PASSWORD/SQL_ADMIN_PASSWORD (or DATABASE_URL) is not set.'
     );
     return { applied: false, reason: 'missing_env' };
   }
@@ -40,17 +42,28 @@ export async function ensureDatabaseSchema() {
     Number.isInteger(parsedPort) && parsedPort > 0 && parsedPort <= 65535
       ? parsedPort
       : undefined;
+  const useSsl = process.env.SQL_SSL?.trim().toLowerCase() === 'true';
 
   const PgClient = loadPgClient();
-  const client = new PgClient({
-    host,
-    port,
-    user,
-    password,
-    database,
-    connectionTimeoutMillis: 8000,
-    query_timeout: 20000,
-  });
+  const client = new PgClient(
+    connectionString
+      ? {
+          connectionString,
+          ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+          connectionTimeoutMillis: 8000,
+          query_timeout: 20000,
+        }
+      : {
+          host,
+          port,
+          user,
+          password,
+          database,
+          ssl: useSsl ? { rejectUnauthorized: false } : undefined,
+          connectionTimeoutMillis: 8000,
+          query_timeout: 20000,
+        }
+  );
 
   await client.connect();
   let lockAcquired = false;

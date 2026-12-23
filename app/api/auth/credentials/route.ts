@@ -109,6 +109,39 @@ function buildAdvisoryLockKey(channelKey: string): number {
   return crypto.createHash('sha256').update(channelKey).digest().readInt32BE(0);
 }
 
+function describeSafeDbError(err: unknown): string {
+  const hasDbEnv = Boolean(
+    process.env.DATABASE_URL?.trim() ||
+      process.env.POSTGRES_URL?.trim() ||
+      (process.env.SQL_HOST?.trim() && process.env.SQL_DB_NAME?.trim())
+  );
+  if (!hasDbEnv) {
+    return 'متغیرهای اتصال دیتابیس (SQL_HOST، SQL_DB_NAME، SQL_USER، SQL_PASSWORD) در تنظیمات سرور ست نشده‌اند.';
+  }
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code ?? '')
+      : '';
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+
+  if (code === '42P01' || /relation "users" does not exist/i.test(msg)) {
+    return 'جدول users هنوز در دیتابیس ساخته نشده است.';
+  }
+  if (code === '42703' || /column .* does not exist/i.test(msg)) {
+    return 'ستون‌های جدید جدول users (از جمله password_hash) در دیتابیس وجود ندارند.';
+  }
+  if (code === '28P01' || code === '28000' || /password authentication failed/i.test(msg)) {
+    return 'نام کاربری یا رمز عبور اتصال اپلیکیشن به PostgreSQL (SQL_USER / SQL_PASSWORD) نادرست است.';
+  }
+  if (code === '3D000' || /database .* does not exist/i.test(msg)) {
+    return 'نام دیتابیس (SQL_DB_NAME) در سرور PostgreSQL یافت نشد.';
+  }
+  if (/ECONNREFUSED|ENOTFOUND|ETIMEDOUT|timeout/i.test(msg)) {
+    return 'امکان برقراری اتصال شبکه با سرور PostgreSQL وجود ندارد (SQL_HOST / SQL_PORT / SQL_SSL را بررسی کنید).';
+  }
+  return 'سرویس احراز هویت موقتاً در دسترس نیست.';
+}
+
 async function issueEmailChallenge(params: {
   email: string;
   kind: 'REGISTER_OTP' | 'RECOVERY_PASSWORD';
@@ -460,7 +493,7 @@ export async function POST(req: NextRequest) {
           dbErr instanceof Error ? dbErr.message : dbErr
         );
         return NextResponse.json(
-          { ok: false, error: 'سرویس احراز هویت موقتاً در دسترس نیست.' },
+          { ok: false, error: describeSafeDbError(dbErr) },
           { status: 424 }
         );
       }
@@ -598,7 +631,7 @@ export async function POST(req: NextRequest) {
           }
         }
         return NextResponse.json(
-          { ok: false, error: 'سرویس احراز هویت موقتاً در دسترس نیست.' },
+          { ok: false, error: describeSafeDbError(dbErr) },
           { status: 424 }
         );
       }
