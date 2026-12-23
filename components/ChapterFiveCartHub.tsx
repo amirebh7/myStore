@@ -148,7 +148,7 @@ export default function ChapterFiveCartHub({
   return (
     <section
       id="chapter-5-hub"
-      className="pt-12 border-t border-slate-200 space-y-8"
+      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-6"
     >
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-2">

@@ -1082,6 +1082,7 @@ export default function ChapterFourteenB2bBundleBnplHub({
                     </button>
                   </div>
                 </div>
+                <div className="overflow-x-auto">
                 <table className="w-full text-right text-xs">
                   <thead className="bg-slate-50 text-slate-600">
                     <tr>
@@ -1110,6 +1111,7 @@ export default function ChapterFourteenB2bBundleBnplHub({
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
           </div>

@@ -275,7 +275,7 @@ export default function ChapterSixLogisticsPaymentHub({
   return (
     <section
       id="chapter-6-hub"
-      className="pt-12 border-t border-slate-200 space-y-8"
+      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-6"
     >
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-2">
@@ -372,7 +372,7 @@ export default function ChapterSixLogisticsPaymentHub({
                   <label className="block font-semibold text-slate-700 mb-1">
                     شهر مقصد (پیک موتوری سریع ویژه مشهد):
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {['مشهد', 'تهران', 'اصفهان', 'تبریز', 'شیراز', 'رشت'].map(
                       (city) => (
                         <button
@@ -391,7 +391,7 @@ export default function ChapterSixLogisticsPaymentHub({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                   <div>
                     <label className="block text-slate-600 mb-1">
                       طول کارتن (cm):

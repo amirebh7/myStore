@@ -436,7 +436,7 @@ export default function ChapterEightAdminPanelHub({
   return (
     <section
       id="chapter-8-hub"
-      className="pt-12 border-t border-slate-200 space-y-8"
+      className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-6"
     >
       {/* Header + RBAC Operator Switcher */}
       <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-6">
@@ -468,7 +468,7 @@ export default function ChapterEightAdminPanelHub({
         </div>
 
         {/* Active RBAC Operator Switcher */}
-        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 min-w-[320px] max-w-md space-y-2">
+        <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 w-full sm:min-w-[320px] sm:max-w-md space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
               <UserCog className="w-3.5 h-3.5 text-blue-600" />
@@ -893,7 +893,7 @@ export default function ChapterEightAdminPanelHub({
                 </div>
 
                 {/* Font Sizes & Margin Sliders */}
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <label className="block text-[11px] font-medium text-slate-700">
                       فونت متن ({formatToman(templateDraft.baseFontSizePx)}px)

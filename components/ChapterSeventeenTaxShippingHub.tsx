@@ -1589,6 +1589,7 @@ export default function ChapterSeventeenTaxShippingHub({
                 </div>
               </div>
 
+              <div className="overflow-x-auto print:overflow-visible">
               <table className="w-full border-collapse border border-slate-400 text-[11px]">
                 <thead className="bg-slate-200">
                   <tr>
@@ -1623,6 +1624,7 @@ export default function ChapterSeventeenTaxShippingHub({
                   ))}
                 </tbody>
               </table>
+              </div>
 
               <div className="flex justify-end text-xs font-extrabold text-slate-950">
                 مبلغ قابل پرداخت نهایی: {formatToman(printPreviewInvoice.payableTotalToman)} تومان

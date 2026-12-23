@@ -6,10 +6,13 @@ import Link from 'next/link';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
   FolderTree,
   Home,
   LayoutDashboard,
   Lock,
+  Menu,
   Pencil,
   Search,
   Trash2,
@@ -23,10 +26,15 @@ import {
   ShoppingBag,
   User,
   Wallet,
+  X,
 } from 'lucide-react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../src/lib/firebase.ts';
 import { formatJalaliDate, formatToman } from '../lib/jalali.ts';
+import {
+  ADMIN_NAV_GROUPS,
+  findAdminNavSection,
+} from '../lib/admin/navigation.ts';
 import {
   validateIranianMobile,
   validateIranianNationalCode,
@@ -167,10 +175,11 @@ export default function RoleDashboardShell({
     Array<{ id: string; orderNumber: string; reason: string; status: string; date: string }>
   >([]);
 
-  // Admin Portal Tabs & Category Manager State
-  const [adminTab, setAdminTab] = useState<'categories' | 'operations'>(
-    'operations'
-  );
+  // Admin Portal Navigation & Category Manager State
+  const [activeAdminSection, setActiveAdminSection] = useState<string>('overview');
+  const [sidebarSearch, setSidebarSearch] = useState('');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showTechTools, setShowTechTools] = useState(false);
   const [categories, setCategories] =
     useState<HierarchicalCategory[]>(initialCategories);
   const [catNameFa, setCatNameFa] = useState('');
@@ -691,82 +700,273 @@ export default function RoleDashboardShell({
     );
   }
 
+  const selectAdminSection = (sectionId: string) => {
+    setActiveAdminSection(sectionId);
+    setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const nextHash = `#${sectionId}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(null, '', nextHash);
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const rawHash = window.location.hash.replace(/^#/, '').trim();
+    if (rawHash && findAdminNavSection(rawHash)) {
+      setActiveAdminSection(rawHash);
+    }
+  }, []);
+
+  const filteredNavGroups = useMemo(() => {
+    const q = sidebarSearch.trim().toLowerCase();
+    return ADMIN_NAV_GROUPS.map((group) => {
+      const matchedItems = q
+        ? group.items.filter(
+            (item) =>
+              item.title.toLowerCase().includes(q) ||
+              item.description.toLowerCase().includes(q) ||
+              item.keywords.toLowerCase().includes(q)
+          )
+        : group.items;
+      return { ...group, items: matchedItems };
+    }).filter((group) => group.items.length > 0);
+  }, [sidebarSearch]);
+
+  const activeNavMeta = useMemo(
+    () => findAdminNavSection(activeAdminSection),
+    [activeAdminSection]
+  );
+
   /* 2. ADMIN / STAFF DASHBOARD VIEW */
   if (user.isAdmin) {
+    const renderSidebarNav = () => (
+      <div className="flex h-full flex-col">
+        <div className="p-3 border-b border-brand-border space-y-2">
+          <label className="relative block">
+            <Search
+              className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-brand-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="جست‌وجوی سریع بخش‌ها..."
+              aria-label="جست‌وجوی بخش‌های مدیریت"
+              className="h-10 w-full rounded-xl border border-brand-border bg-brand-surface-subtle pr-9 pl-3 text-xs text-brand-ink placeholder:text-brand-ink-muted focus:border-brand-primary focus:bg-brand-surface focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <nav
+          aria-label="منوی مدیریت فروشگاه"
+          className="flex-1 overflow-y-auto p-3 space-y-4"
+        >
+          {filteredNavGroups.length === 0 ? (
+            <p className="py-6 text-center text-xs text-brand-ink-muted">
+              بخشی با عبارت «{sidebarSearch}» پیدا نشد.
+            </p>
+          ) : (
+            filteredNavGroups.map((group) => {
+              if (group.isTechnical && !sidebarSearch.trim()) {
+                return (
+                  <div
+                    key={group.id}
+                    className="pt-2 border-t border-brand-border"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowTechTools((prev) => !prev)}
+                      className="flex w-full items-center justify-between px-2.5 py-1.5 text-[11px] font-bold text-brand-ink-muted hover:text-brand-ink cursor-pointer"
+                    >
+                      <span>{group.title}</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform ${
+                          showTechTools ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                    {showTechTools && (
+                      <div className="mt-1 space-y-1">
+                        {group.items.map((item) => {
+                          const isActive = activeAdminSection === item.id;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => selectAdminSection(item.id)}
+                              className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-right text-xs font-semibold transition-colors cursor-pointer ${
+                                isActive
+                                  ? 'bg-brand-primary text-brand-on-primary shadow-sm'
+                                  : 'text-brand-ink-secondary hover:bg-brand-surface-subtle hover:text-brand-ink'
+                              }`}
+                            >
+                              <span className="truncate">{item.title}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div key={group.id} className="space-y-1">
+                  <div className="px-2.5 pb-1 text-[11px] font-extrabold text-brand-ink-muted">
+                    {group.title}
+                  </div>
+                  {group.items.map((item) => {
+                    const isActive = activeAdminSection === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => selectAdminSection(item.id)}
+                        aria-current={isActive ? 'page' : undefined}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-right text-xs font-bold transition-colors cursor-pointer ${
+                          isActive
+                            ? 'bg-brand-primary text-brand-on-primary shadow-sm'
+                            : 'text-brand-ink hover:bg-brand-surface-subtle'
+                        }`}
+                      >
+                        <span className="truncate">{item.title}</span>
+                        {isActive && (
+                          <ChevronLeft
+                            className="h-3.5 w-3.5 shrink-0 opacity-85"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })
+          )}
+        </nav>
+      </div>
+    );
+
     return (
       <div dir="rtl" className="min-h-screen bg-brand-canvas text-brand-ink flex flex-col">
-        <header className="sticky top-0 z-40 bg-brand-surface border-b border-brand-border">
-          <div className="max-w-[1360px] mx-auto w-full px-3 sm:px-6 lg:px-8 min-h-16 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="min-w-0 w-full sm:w-auto flex items-center justify-between sm:justify-start gap-2 sm:gap-4">
-              <Link
-                href="/"
-                className="text-lg font-extrabold text-brand-ink whitespace-nowrap"
+        {/* Single Unified Sticky Admin Topbar */}
+        <header className="sticky top-0 z-40 bg-brand-surface border-b border-brand-border print:hidden">
+          <div className="w-full px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex items-center gap-2 sm:gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="باز کردن منوی بخش‌های مدیریت"
+                className="lg:hidden inline-flex h-10 items-center gap-1.5 rounded-xl border border-brand-border bg-brand-surface-subtle px-2.5 text-xs font-bold text-brand-ink hover:bg-brand-surface-hover cursor-pointer shrink-0"
               >
-                فولاد و قله
-              </Link>
-              <span className="text-brand-border-strong" aria-hidden="true">
-                |
+                <Menu className="h-4 w-4" />
+                <span>منو</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => selectAdminSection('overview')}
+                className="inline-flex items-center gap-2 text-base sm:text-lg font-extrabold text-brand-ink whitespace-nowrap cursor-pointer"
+              >
+                <LayoutDashboard className="hidden sm:block h-5 w-5 text-brand-primary shrink-0" />
+                <span>فولاد و قله</span>
+              </button>
+
+              <span className="hidden sm:inline text-brand-border-strong" aria-hidden="true">
+                /
               </span>
-              <span className="min-w-0 truncate text-xs sm:text-sm font-bold text-brand-primary" title={`مدیریت فروشگاه، ${user.fullNameFa}`}>
-                مدیریت فروشگاه
+              <span className="min-w-0 truncate rounded-lg bg-brand-primary-soft px-2.5 py-1 text-xs font-bold text-brand-primary">
+                {activeNavMeta?.item.title || 'نمای کلی مدیریت'}
               </span>
             </div>
 
-            <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAdminTab('operations')}
-                aria-pressed={adminTab === 'operations'}
-                className={`inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  adminTab === 'operations'
-                    ? 'bg-brand-primary text-brand-on-primary'
-                    : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
-                }`}
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className="hidden md:inline-flex items-center gap-1.5 rounded-xl bg-brand-surface-subtle px-3 py-1.5 text-xs font-semibold text-brand-ink-secondary max-w-[14rem] truncate"
+                title={user.email}
               >
-                <LayoutDashboard className="w-4 h-4" />
-                <span>نمای کلی و ابزارها</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setAdminTab('categories')}
-                aria-pressed={adminTab === 'categories'}
-                className={`inline-flex flex-1 sm:flex-none justify-center items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                  adminTab === 'categories'
-                    ? 'bg-brand-primary text-brand-on-primary'
-                    : 'bg-brand-surface-subtle text-brand-ink hover:bg-brand-surface-hover'
-                }`}
-              >
-                <FolderTree className="w-4 h-4" />
-                <span>دسته‌بندی‌ها</span>
-              </button>
+                <ShieldCheck className="h-3.5 w-3.5 text-brand-primary shrink-0" />
+                <span className="truncate">{user.fullNameFa}</span>
+              </span>
               <Link
                 href="/"
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-brand-border bg-brand-surface text-xs font-medium hover:bg-brand-surface-subtle whitespace-nowrap"
+                className="inline-flex h-9 items-center gap-1.5 px-3 rounded-xl border border-brand-border bg-brand-surface text-xs font-semibold hover:bg-brand-surface-subtle whitespace-nowrap"
               >
-                <Home className="w-4 h-4" />
-                <span>ویترین سایت</span>
+                <Home className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">ویترین سایت</span>
               </Link>
               <button
                 type="button"
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-brand-border text-xs font-medium text-brand-danger hover:bg-brand-danger-soft cursor-pointer whitespace-nowrap"
+                className="inline-flex h-9 items-center gap-1.5 px-3 rounded-xl border border-brand-border text-xs font-semibold text-brand-danger hover:bg-brand-danger-soft cursor-pointer whitespace-nowrap"
               >
-                <LogOut className="w-4 h-4" />
-                <span>خروج</span>
+                <LogOut className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">خروج</span>
               </button>
             </div>
           </div>
         </header>
 
-        {adminTab === 'categories' ? (
-          <main className="max-w-[1360px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-            <div className="flex flex-col gap-2 rounded-2xl border border-brand-border bg-brand-surface p-5 sm:flex-row sm:items-end sm:justify-between sm:p-6">
-              <div>
-                <p className="text-xs font-bold text-brand-primary">کاتالوگ فروشگاه</p>
-                <h1 className="mt-1 text-xl font-extrabold text-brand-ink">مدیریت دسته‌بندی‌ها</h1>
-                <p className="mt-2 max-w-2xl text-sm leading-6 text-brand-ink-muted">دسته‌های اصلی و زیرشاخه‌ها را جست‌وجو، ایجاد یا ویرایش کنید. برای سایر کارهای مدیریتی، به «نمای کلی و ابزارها» برگردید.</p>
+        {/* Mobile RTL Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex print:hidden" role="dialog" aria-modal="true" aria-label="منوی مدیریت">
+            <div className="relative w-80 max-w-[88vw] h-full bg-brand-surface border-l border-brand-border shadow-2xl flex flex-col">
+              <div className="h-16 px-4 border-b border-brand-border flex items-center justify-between">
+                <span className="text-sm font-extrabold text-brand-ink">بخش‌های پنل مدیریت</span>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="بستن منو"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-brand-ink-muted hover:bg-brand-surface-subtle cursor-pointer"
+                >
+                  <X className="h-5 w-5" />
+                </button>
               </div>
-              <span className="rounded-full bg-brand-primary-soft px-3 py-1.5 text-xs font-bold text-brand-primary">{parentCategories.length} دستهٔ اصلی · {categories.length - parentCategories.length} زیرشاخه</span>
+              <div className="flex-1 overflow-hidden">{renderSidebarNav()}</div>
+            </div>
+            <button
+              type="button"
+              aria-label="بستن منو"
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex-1 bg-slate-900/45"
+            />
+          </div>
+        )}
+
+        <div className="flex-1 flex min-w-0">
+          {/* Desktop Persistent Sidebar */}
+          <aside className="hidden lg:block lg:w-72 shrink-0 border-l border-brand-border bg-brand-surface sticky top-16 h-[calc(100vh-4rem)] print:hidden">
+            {renderSidebarNav()}
+          </aside>
+
+          {/* Main Active Admin Section */}
+          <div className="flex-1 min-w-0 flex flex-col">
+        {activeAdminSection === 'categories' ? (
+          <main className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+            <div className="flex flex-col gap-3 rounded-2xl border border-brand-border bg-brand-surface p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+              <div>
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-brand-primary">
+                  <FolderTree className="h-4 w-4" />
+                  <span>فروشگاه و کاتالوگ / دسته‌بندی‌ها</span>
+                </div>
+                <h1 className="mt-1 text-xl font-extrabold text-brand-ink">مدیریت دسته‌بندی‌ها</h1>
+                <p className="mt-1.5 max-w-2xl text-xs sm:text-sm leading-6 text-brand-ink-muted">دسته‌های اصلی و زیرشاخه‌ها را جست‌وجو، ایجاد یا ویرایش کنید.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <span className="rounded-full bg-brand-primary-soft px-3 py-1.5 text-xs font-bold text-brand-primary tabular-nums">{parentCategories.length} دستهٔ اصلی · {categories.length - parentCategories.length} زیرشاخه</span>
+                <button
+                  type="button"
+                  onClick={() => selectAdminSection('overview')}
+                  className="inline-flex items-center gap-1 rounded-xl border border-brand-border bg-brand-surface-subtle px-3 py-1.5 text-xs font-bold text-brand-ink hover:bg-brand-surface-hover cursor-pointer"
+                >
+                  <span>بازگشت به پیشخوان</span>
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Create Category / Subcategory Form */}
@@ -1045,8 +1245,13 @@ export default function RoleDashboardShell({
             initialCompetitorRepricing={initialCompetitorRepricing}
             initialTaxShipping={initialTaxShipping}
             initialEcosystem={initialEcosystem}
+            activeSection={activeAdminSection}
+            onSelectSection={selectAdminSection}
+            embeddedInAdminShell={true}
           />
         )}
+          </div>
+        </div>
       </div>
     );
   }
